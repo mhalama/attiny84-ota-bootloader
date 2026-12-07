@@ -1,0 +1,2 @@
+set(WIFI_SSID "nazev-site")
+set(WIFI_PASSWORD "heslo")

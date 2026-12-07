@@ -1,0 +1,29 @@
+{
+    "version": 4,
+    "configurations": [
+        {
+            "name": "AVR ATtiny84",
+            "compilerPath": "/usr/bin/avr-gcc",
+            "compilerArgs": ["-mmcu=attiny84"],
+            "cStandard": "gnu99",
+            "intelliSenseMode": "gcc-x64",
+            "includePath": [
+                "${workspaceFolder}",
+                "${workspaceFolder}/example",
+                "/usr/lib/avr/include",
+                "/usr/lib/gcc/avr/7.3.0/include"
+            ],
+            "defines": [
+                "__AVR_ATtiny84__",
+                "F_CPU=1000000UL",
+                "BL_START=0x1680"
+            ],
+            "browse": {
+                "path": [
+                    "${workspaceFolder}",
+                    "/usr/lib/avr/include"
+                ]
+            }
+        }
+    ]
+}

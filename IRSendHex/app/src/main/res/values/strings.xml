@@ -1,0 +1,18 @@
+<resources>
+    <string name="app_name">IRSendHex</string>
+    <string name="no_emitter">Tento telefon nemá IR vysílač.</string>
+    <string name="open_file">Vybrat HEX soubor</string>
+    <string name="file_info">%1$d B, počet stránek po 64 B: %2$d</string>
+    <string name="duration">Doba vysílání asi %1$d s</string>
+    <string name="no_page_zero">Program neobsahuje adresu 0 (reset vektor).</string>
+    <string name="carrier">Nosná frekvence (podle přijímače)</string>
+    <string name="rounds">Počet opakování celého programu: %1$d</string>
+    <string name="gap">Mezera mezi zprávami: %1$d ms</string>
+    <string name="bit_length">Délka bitu: %1$d µs (výchozí 500; když přenos nezačne, zkuste 480 a 520)</string>
+    <string name="start_symbol">START symbol (hex, jako v bootloader.S)</string>
+    <string name="send">Odeslat</string>
+    <string name="cancel">Zastavit</string>
+    <string name="progress">Kolo %1$d/%2$d, stránka %3$d/%4$d</string>
+    <string name="done">Odesláno. Přenos je jednosměrný, výsledek ověřte na zařízení.</string>
+    <string name="cancelled">Zastaveno. Pokud už zařízení začalo zapisovat, po asi 2 minutách smaže flash a čeká na nový přenos.</string>
+</resources>
