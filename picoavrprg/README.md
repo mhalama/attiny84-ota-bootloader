@@ -1,19 +1,17 @@
-# prgavr
+# picoavrprg
 
-Síťový AVR ISP programátor na Raspberry Pi Pico 2 W a ukázkový firmware pro
-ATtiny84, který posílá šifrovaná měření jako BLE beacon přes nRF24L01+.
+Síťový AVR ISP programátor pro `avrdude` na Raspberry Pi Pico 2 W.
 
 ```
- PC (avrdude) --Wi-Fi/TCP--> Pico 2 W --ISP/SPI--> ATtiny84 --SPI--> nRF24L01+ ))) BLE
+ PC (avrdude) --Wi-Fi/TCP--> Pico 2 W --ISP/SPI--> AVR (ATtiny84/85)
 ```
 
-| Adresář / soubor | Obsah |
+| Soubor | Obsah |
 |---|---|
 | `main.c` | Wi-Fi a TCP server programátoru |
 | `stk500.c/.h` | protokol STK500v1 (nezávislý na hardwaru) |
 | `isp.h`, `isp_pico.c` | AVR ISP přes SPI Pico |
 | `lwipopts.h` | konfigurace lwIP |
-| [`avr/`](avr/README.md) | firmware pro ATtiny84 a nástroje přijímače |
 
 ## Překlad a nahrání programátoru
 
@@ -22,10 +20,11 @@ Potřebuješ Pico SDK (výchozí cesta `~/pico/pico-sdk`, jinak proměnná
 
 ```bash
 cp wifi.cmake.example wifi.cmake     # doplň SSID a heslo; soubor není v gitu
-cmake -S . -B build
-cmake --build build -j
-picotool load -f -x build/helloworld.uf2
+make          # překlad -> build/picoavrprg.uf2
+make flash    # nahraje přes picotool a spustí
 ```
+
+Další cíle: `make flash-uf2` (kopie na disk v BOOTSEL), `make reboot`, `make clean`.
 
 Heslo k Wi-Fi je uložené ve výsledném firmwaru, `.uf2` proto nikomu nepředávej.
 Pico 2 W se připojuje jen k síti 2,4 GHz, kód předpokládá WPA2-PSK.
