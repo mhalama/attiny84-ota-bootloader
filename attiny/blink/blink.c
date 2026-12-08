@@ -16,12 +16,12 @@ ISR(TIM1_COMPA_vect)
 
 int main(void)
 {
-    DDRB |= _BV(PB2);           /* PB2 jako výstup */
+    DDRB |= _BV(PB1);           /* PB1 jako výstup */
     boot_ir_init(&ir);
     sei();
 
     for (;;) {
-        PINB = _BV(PB2);        /* zápis 1 do PINx překlopí výstup */
-        _delay_ms(500);
+        PORTB ^= _BV(PB1);      /* překlopí LED */
+        _delay_ms(100);
     }
 }

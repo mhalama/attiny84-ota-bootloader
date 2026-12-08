@@ -24,7 +24,7 @@ object BootProtocol {
     /** Kolikrát se před programem pošle zavaděč. */
     const val LAUNCH_REPEATS = 3
     /** Čekání po zavaděči: bootloader po startu asi 3,75 s bliká a teprve pak přijímá. */
-    const val LAUNCH_WAIT_MS = 4500
+    const val LAUNCH_WAIT_MS = 2200
     /** Preambule, START symbol a 4 bajty zavaděče. */
     const val LAUNCH_BITS = 36 + 16 + 4 * 12
 

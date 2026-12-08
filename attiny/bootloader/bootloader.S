@@ -179,9 +179,9 @@ start:
 
     sbi _SFR_IO_ADDR(DDRB), 1           ; debug LED dioda - vystup
 
-; uvodni zablikani (5x dlouhy zablesk + dve kratka bliknuti)
+; uvodni zablikani (2x dlouhy zablesk + dve kratka bliknuti, asi 1.5 s)
 ; failed_delay pouziva a neobnovuje r18, r19, r20 - tady to jeste nevadi
-    ldi TMP1, 5
+    ldi TMP1, 2
 start_blinker:
     DEBUG_LED_ON
     rcall failed_delay

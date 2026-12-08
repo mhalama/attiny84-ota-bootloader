@@ -61,14 +61,15 @@ preambule, START symbol, FF B0 07 53
 
 Fyzická vrstva a kódování jsou stejné jako u ostatních zpráv, poslední bajt je
 CRC. Běžící bootloader ji zahodí (neplatná adresa), lze ji tedy opakovat. Po
-zavaděči musí vysílač počkat asi 4,5 s, než začne posílat program.
+zavaděči musí vysílač počkat aspoň 1,5 s, než bootloader začne přijímat
+(`IRSendHex` čeká 4,5 s).
 
 ## Průběh po startu
 
 1. Smaže `MCUSR`, vypne watchdog, zastaví Timer1, nastaví zásobník, zakáže
    přerušení.
-2. Nastaví PB1 (ladicí LED) jako výstup a 5× zabliká (dlouhý záblesk + dvě
-   krátká bliknutí), celkem asi 3,75 s.
+2. Nastaví PB1 (ladicí LED) jako výstup a 2× zabliká (dlouhý záblesk + dvě
+   krátká bliknutí), celkem asi 1,5 s.
 3. Rozsvítí LED, spustí Timer0 (dělička 8, 1 tik = 1 µs) a začne přijímat.
 4. Po zapsání poslední stránky skočí na adresu 0.
 
@@ -80,7 +81,7 @@ watchdog vypnutý, `MCUSR` = 0, přerušení zakázaná.
 
 | LED | Význam |
 |---|---|
-| 5× dlouhý záblesk + dvě krátká bliknutí | start bootloaderu |
+| 2× dlouhý záblesk + dvě krátká bliknutí | start bootloaderu |
 | svítí trvale | čeká na zprávy |
 | přepíná se asi po 0,4 s | přichází data – každá zpráva se správným CRC LED přepne |
 | rychle bliká asi 6 s | timeout – maže se aplikační část flash, pak reset |
