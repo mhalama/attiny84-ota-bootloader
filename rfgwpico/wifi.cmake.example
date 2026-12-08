@@ -1,0 +1,10 @@
+set(WIFI_SSID "nazev-site")
+set(WIFI_PASSWORD "heslo")
+
+# MQTT: prazdne MQTT_URI = MQTT vypnute
+set(MQTT_URI "")            # napr. mqtt://192.168.1.10:1883
+set(MQTT_USER "")
+set(MQTT_PASSWORD "")
+set(MQTT_TOPIC "rfgwpico")
+set(MQTT_HEARTBEAT_S 60)     # interval heartbeatu v sekundach, 0 = vypnuto
+set(MQTT_HA_PREFIX "homeassistant")   # discovery pro Home Assistant, "" = vypnuto
