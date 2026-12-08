@@ -7,7 +7,7 @@ aplikaci.
 
 - Procesor: ATtiny84, 8 MHz
 - Rychlost: 2000 b/s (bit trvá 500 µs)
-- Velikost: 538 B z vyhrazených 768 B
+- Velikost: 742 B z vyhrazených 768 B
 - Přenos 4 kB programu: asi 29 s na jedno kolo
 
 ## Rozložení paměti
@@ -27,22 +27,53 @@ Do oblasti bootloaderu se nikdy nezapisuje; adresa každé stránky se kontroluj
   „projde" smazanou flashí (`0xFFFF`) až k bootloaderu.
 - **Nahraná aplikace:** reset vede rovnou do aplikace. Bootloader se spustí
   jen tehdy, když do něj aplikace sama skočí (bajtová adresa `0x1D00`, slovní
-  `0x0E80`). Bootloader si sám nastaví zásobník, vypne watchdog a zakáže
-  přerušení.
+  `0x0E80`). Bootloader si sám nastaví zásobník, vypne watchdog, zastaví
+  Timer1 a zakáže přerušení.
 
 Bootloader se do aplikace sám nevrací. Skončí jen úspěšným nahráním programu
 nebo resetem. Dokud není zapsaná první stránka, je původní aplikace nedotčená
 a reset do ní vrátí.
 
+## Funkce pro aplikaci
+
+Na začátku bootloaderu je tabulka skoků. Aplikace ji volá přes
+`bootloader_api.h`, kód detekce tak ve své flash nenese.
+
+| Bajtová adresa | Funkce v C | Význam |
+|---|---|---|
+| `0x1D00` | `boot_start()` | spustí bootloader, nevrací se |
+| `0x1D02` | `boot_ir_init(&stav)` | PB2 jako vstup, Timer1 s přerušením po 64 µs |
+| `0x1D04` | `boot_ir_sample(&stav)` | zpracuje jeden vzorek, vrací 1 po přijetí zavaděče |
+
+Pořadí položek se nesmí měnit, nové se přidávají na konec.
+
+Aplikace dodá 7 bajtů RAM na stav a obsluhu `TIM1_COMPA` (vektory patří jí).
+Příklad je v `../blink/blink.c`. Vzorkování z přerušení ubírá výkon
+procesoru: v simulaci se `_delay_ms` prodloužil o 28 %.
+
+### Zavaděč
+
+Zpráva, kterou vysílač žádá běžící aplikaci o spuštění bootloaderu:
+
+```
+preambule, START symbol, FF B0 07 53
+```
+
+Fyzická vrstva a kódování jsou stejné jako u ostatních zpráv, poslední bajt je
+CRC. Běžící bootloader ji zahodí (neplatná adresa), lze ji tedy opakovat. Po
+zavaděči musí vysílač počkat asi 4,5 s, než začne posílat program.
+
 ## Průběh po startu
 
-1. Smaže `MCUSR`, vypne watchdog, nastaví zásobník, zakáže přerušení.
+1. Smaže `MCUSR`, vypne watchdog, zastaví Timer1, nastaví zásobník, zakáže
+   přerušení.
 2. Nastaví PB1 (ladicí LED) jako výstup a 5× zabliká (dlouhý záblesk + dvě
    krátká bliknutí), celkem asi 3,75 s.
 3. Rozsvítí LED, spustí Timer0 (dělička 8, 1 tik = 1 µs) a začne přijímat.
 4. Po zapsání poslední stránky skočí na adresu 0.
 
-Při skoku do aplikace zůstává: PB1 výstup s rozsvícenou LED, Timer0 běží,
+Při skoku do aplikace zůstává: PB1 výstup (LED svítí nebo ne podle počtu
+přijatých zpráv), Timer0 běží,
 watchdog vypnutý, `MCUSR` = 0, přerušení zakázaná.
 
 ### Signalizace LED (PB1)
@@ -50,14 +81,15 @@ watchdog vypnutý, `MCUSR` = 0, přerušení zakázaná.
 | LED | Význam |
 |---|---|
 | 5× dlouhý záblesk + dvě krátká bliknutí | start bootloaderu |
-| svítí trvale | čeká na zprávy / přijímá |
+| svítí trvale | čeká na zprávy |
+| přepíná se asi po 0,4 s | přichází data – každá zpráva se správným CRC LED přepne |
 | rychle bliká asi 6 s | timeout – maže se aplikační část flash, pak reset |
 
 ## Fyzická vrstva
 
 - Vstup: PB2. Úroveň H na pinu = bit 1. Vysílač musí počítat s tím, že IR
   přijímače typu TSOP mají výstup invertovaný (nosná = L).
-- Pin se vzorkuje 8× za bit (nominálně po 62,5 µs, aktivním čekáním na Timer0).
+- Pin se vzorkuje 8× za bit (po 64 µs, aktivním čekáním na Timer0).
   Bit je 1, pokud bylo aspoň 5 z 8 vzorků v úrovni H.
 - Synchronizaci drží softwarová PLL z RH_ASK (rampa 160, krok 20, korekce ±9
   při každé hraně).
@@ -83,12 +115,28 @@ Neplatný symbol ukončí příjem zprávy okamžitě.
 
 ### START symbol
 
-Zpráva začíná ve chvíli, kdy posledních 16 přijatých bitů je `0x4655`
+Zpráva začíná ve chvíli, kdy posledních 16 přijatých bitů je START symbol (příklad `0x4655`)
 (`0100 0110 0101 0101`, vysíláno zleva). Hned za ním následuje první bajt
 hlavičky. Před START symbol patří preambule (střídání 1 a 0), na které se
 zachytí PLL.
 
-Hodnota je v `START_SYMBOL`; záměr je, aby ji každé zařízení mělo vlastní.
+Hodnota je v `START_SYMBOL` a každé zařízení může mít vlastní. Nastaví se při
+překladu a tentýž kód (bez `0x`) se zadá ve vysílači:
+
+```sh
+make flash START_SYMBOL=0x1C97                  # jen bootloader
+make -C ../blink flash START_SYMBOL=0x1C97      # aplikace i bootloader
+```
+
+Bez parametru se použije výchozí `0x1C97` z Makefile, a to i při dalším nahrávání téhož
+zařízení – kód uveď pokaždé. Platí i pro zavaděč; aplikace na něm nezávisí.
+
+Ověřené hodnoty, které se navzájem liší aspoň v 6 bitech:
+`0x4655` `0x1177` `0x1C97` `0x28BB` `0x345B` `0x44EB` `0x519B` `0x5CAC`
+`0x68C7`
+
+Vlastní hodnota by měla mít 8 jedniček a 8 nul, nejvýše 3 stejné bity za sebou
+a nesmí se podobat preambuli (např. `0xAAAA`, `0x5555`).
 
 ## Formát zprávy
 
@@ -170,6 +218,14 @@ než jedno celé kolo opakování programu (8 kB je asi 52 s).
 Po vypršení se smaže celá aplikační část flash (asi 6 s) a watchdog do 2 s
 provede reset. Bootloader pak čeká na nový přenos od první zprávy.
 
+### Vzorkování a rychlost vysílače
+
+Vysílač posílá nominálně 500 µs na bit, bootloader počítá s 512 µs
+(8 × 64 µs). Na zkoušeném čipu a telefonu měl signál podle hodin čipu 514 µs
+a fungovaly periody 63–66 µs. U jiného kusu může být potřeba doladit délku
+bitu ve vysílači nebo `TIMER_READ_NTICKS`. Simulace v `simavr` na toto
+neodpovídá skutečnému čipu.
+
 ## Doporučení pro vysílač
 
 1. Poslat celý program 2–3× dokola. Přijímač si v dalším kole vyzvedne
@@ -182,9 +238,12 @@ provede reset. Bootloader pak čeká na nový přenos od první zprávy.
 ## Překlad a nahrání
 
 ```sh
-avr-gcc -mmcu=attiny84 -nostartfiles -nostdlib -o bootloader.elf bootloader.S
-avr-objcopy -O ihex bootloader.elf bootloader.hex
+make                      # bootloader.hex
+make flash                # nahrání přes picoavrprg
+make fuses                # pojistky
 ```
+
+Aplikaci i s bootloaderem najednou nahraje `make flash` v `../blink`.
 
 Bootloader se nahrává přes ISP. Potřebné nastavení pojistek (konkrétní hodnoty
 ověř podle datasheetu a svého zapojení):
@@ -198,10 +257,10 @@ ověř podle datasheetu a svého zapojení):
 
 | Konstanta | Výchozí | Význam |
 |---|---|---|
-| `START_SYMBOL` | `0x4655` | 16bitový vzor zahajující zprávu |
+| `START_SYMBOL` | `0x1C97` (Makefile) | 16bitový vzor zahajující zprávu; lze zadat v `make` |
 | `BOOTLOADER_START` | `0x1D00` | začátek bootloaderu; musí být násobek 256 |
 | `RX_TIMEOUT_UNITS` | 4 | timeout rozepsaného přenosu, jednotka 32,8 s |
-| `TIMER_READ_NTICKS` | 62 | perioda vzorkování v µs |
+| `TIMER_READ_NTICKS` | 64 | perioda vzorkování v µs |
 | `RH_ASK_RX_PIN` / `RH_ASK_RX_BIT` | `PINB` / `PB2` | vstup z přijímače |
 | `FIRST_MSG_BIT` | 7 | bit v `ZH` označující první zprávu |
 

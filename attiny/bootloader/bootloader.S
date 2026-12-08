@@ -81,8 +81,14 @@
 #define ZL r30
 #define ZH r31
 
-; Start symbol - "FU" (kazdy senzor by mel mit svuj vlastni)
+; Start symbol - kazde zarizeni by melo mit svuj vlastni; nastavuje se pri
+; prekladu (make START_SYMBOL=0x....), vychozi je "FU"
+#ifndef START_SYMBOL
 #define START_SYMBOL 0x4655
+#endif
+#if START_SYMBOL < 0 || START_SYMBOL > 0xFFFF
+#error "START_SYMBOL musi byt 16bitove cislo"
+#endif
 
 ; priznak prvni zpravy programu - bit v ZH (adresa je vzdy < 0x2000, bit je volny)
 #define FIRST_MSG_BIT 7
@@ -104,7 +110,10 @@
 
 ; casovani - vypocitane pomoci calctimer.c (CPU 8 MHz)
 #define TIMER_PRESCALER 2           /* clk/8 -> 1 tick = 1 uS */
-#define TIMER_READ_NTICKS 62        /* kazdych 1000 000 / 2000 / 8 = 62.5 uS potrebujeme cist bit */
+/* Perioda vzorku v us. Nominalne 62.5, ale predelicka bezi volne, takze 62 dava
+ * presne 496 us na bit; na realnem cipu mel signal 514 us a prijem selhaval.
+ * Pri mereni fungovalo 63 - 66, selhalo 62 a 67. */
+#define TIMER_READ_NTICKS 64
 #define TIMER_WRITE_HALF_NTICKS 250 /* x2 = 500 uS drzi vysilaci strana bit (tady nevyuzito) */
 
 ; RX pin - po resetu je pin automaticky vstup, DDR neni treba nastavovat
@@ -140,6 +149,13 @@ main:
 
 .org BOOTLOADER_START
 
+; ------------------------------ TABULKA SKOKU -------------------------------
+; Pevne vstupni body pro aplikaci (viz bootloader_api.h). Poradi se nesmi
+; menit, nove polozky pridavat jen na konec. Kazda polozka je jedno slovo.
+    rjmp start          ; +0  0x1D00  spusteni bootloaderu
+    rjmp api_ir_init    ; +1  0x1D02  priprava detekce zavadece
+    rjmp api_ir_sample  ; +2  0x1D04  zpracovani jednoho vzorku
+
 start:
     wdr
 
@@ -148,6 +164,11 @@ start:
     out _SFR_IO_ADDR(MCUSR), ZERO   ; smazat priznaky resetu (nutne pred vypnutim WDT)
 
     DISABLE_WATCHDOG
+
+    ; Timer1 mohla aplikace pouzivat pro detekci zavadece; do noveho programu
+    ; se skace bez resetu, proto ho zastavime a zakazeme jeho preruseni
+    out _SFR_IO_ADDR(TIMSK1), ZERO
+    out _SFR_IO_ADDR(TCCR1B), ZERO
 
     ldi r16, hi8(RAMEND)            ; inicializace zasobniku
     out _SFR_IO_ADDR(SPH), r16
@@ -202,7 +223,7 @@ main_loop:
     rjmp main_loop
 
 ; ----------------------------- CTENI bez preruseni -----------------------------
-; Cteme stav RX pinu kazdych cca 62.5 uS - aktivne cekame, az prijde cas,
+; Cteme stav RX pinu kazdych 64 uS (viz TIMER_READ_NTICKS) - aktivne cekame, az prijde cas,
 ; protoze kod bezi v bootloaderu a pouziti preruseni je problematicke
 ; (bude ho chtit uzivatel).
 ;
@@ -464,6 +485,10 @@ message_is_correct: ; zapiseme pripravenou stranku do flash
     sbiw ZL, 63
     sbiw ZL, 2
 
+    ; kazda zprava se spravnym CRC (i opakovana) prepne LED - je videt, ze
+    ; data prichazeji; zapis 1 do PINx preklopi vystup
+    sbi _SFR_IO_ADDR(PINB), PB1
+
     ; CRC sedi - teprve ted verime hlavicce a rozhodneme, jestli zpravu chceme
     tst RX_PAGES_REMAIN
     brne expect_next_message
@@ -593,8 +618,152 @@ calc_crc_loop:
     pop     r18
     ret
 
+; ============================================================================
+; DETEKCE ZAVADECE - volana z aplikace pres tabulku skoku
+;
+; Zavadec: preambule, START symbol, 0xFF 0xB0 0x07 0x53 (posledni byte je CRC).
+; Bezici bootloader takovou zpravu zahodi (adresa 0xFFB0 je neplatna).
+; Bajty se nedekoduji, porovnavaji se primo 12bitove dvojice symbolu.
+;
+; Funkce dodrzuji volaci konvenci avr-gcc: nepouzivaji ZERO ani jine registry
+; bootloaderu a meni jen r18-r23, r24, r26, r27, r30, r31 a SREG. RAM pro stav
+; dodava aplikace - ukazatel v r25:r24.
+; ============================================================================
+
+; polozky stavu (IR_STATE_SIZE musi odpovidat bootloader_api.h)
+#define IR_BITS_LOW 0
+#define IR_BITS_HIGH 1
+#define IR_LAST 2               /* minuly vzorek */
+#define IR_INTEGRATOR 3
+#define IR_RAMP 4
+#define IR_COUNT 5              /* zbyva bitu do konce 12bitove dvojice */
+#define IR_WORD 6               /* 0 = hledame START, jinak cislo dvojice */
+#define IR_STATE_SIZE 7
+
+#define IR_LAUNCH_WORDS 4
+#define IR_SAMPLE_TICKS 512     /* 64 us, stejne jako TIMER_READ_NTICKS */
+
+; void api_ir_init(state) - vynuluje stav, nastavi PB2 jako vstup a spusti
+; Timer1 (CTC, preruseni TIM1_COMPA). Preruseni povoli az aplikace (sei).
+api_ir_init:
+    movw r30, r24
+    ldi r18, IR_STATE_SIZE
+api_ir_clear:
+    st Z+, r1                   ; r1 je v C vzdy 0
+    dec r18
+    brne api_ir_clear
+    cbi _SFR_IO_ADDR(DDRB), RH_ASK_RX_BIT
+    out _SFR_IO_ADDR(TCCR1A), r1
+    ldi r18, hi8(IR_SAMPLE_TICKS - 1)   ; 16bit registr: nejdriv horni byte
+    out _SFR_IO_ADDR(OCR1AH), r18
+    ldi r18, lo8(IR_SAMPLE_TICKS - 1)
+    out _SFR_IO_ADDR(OCR1AL), r18
+    out _SFR_IO_ADDR(TCNT1H), r1
+    out _SFR_IO_ADDR(TCNT1L), r1
+    ldi r18, (1 << WGM12) | (1 << CS10)
+    out _SFR_IO_ADDR(TCCR1B), r18
+    ldi r18, (1 << OCIE1A)
+    out _SFR_IO_ADDR(TIMSK1), r18
+    ret
+
+; uint8_t api_ir_sample(state) - precte RX pin a posune prijem o jeden vzorek.
+; Vraci 1 po prijeti celeho zavadece, jinak 0. Stejna PLL jako v receive_data.
+api_ir_sample:
+    movw r30, r24
+    in r18, _SFR_IO_ADDR(RH_ASK_RX_PIN)
+    andi r18, (1 << RH_ASK_RX_BIT)
+    ldd r19, Z+IR_INTEGRATOR
+    ldd r20, Z+IR_RAMP
+    ldd r21, Z+IR_LAST
+    sbrc r18, RH_ASK_RX_BIT
+    inc r19
+    cp r18, r21
+    breq api_ir_inc_pll
+    std Z+IR_LAST, r18          ; hrana - dorovname rampu
+    cpi r20, RH_ASK_RAMP_TRANSITION
+    brlo api_ir_retard
+    subi r20, -RH_ASK_RAMP_ADJUST
+    rjmp api_ir_inc_pll
+api_ir_retard:
+    subi r20, RH_ASK_RAMP_ADJUST
+api_ir_inc_pll:
+    subi r20, -RH_ASK_RAMP_INC
+    cpi r20, RH_ASK_RX_RAMP_LEN
+    brlo api_ir_bit_not_finished
+
+    ; mame cely bit
+    subi r20, RH_ASK_RX_RAMP_LEN
+    std Z+IR_RAMP, r20
+    std Z+IR_INTEGRATOR, r1
+    ldd r22, Z+IR_BITS_LOW
+    ldd r23, Z+IR_BITS_HIGH
+    lsl r22
+    rol r23
+    cpi r19, 5
+    brlo api_ir_store_bits
+    ori r22, 0x01
+api_ir_store_bits:
+    std Z+IR_BITS_LOW, r22
+    std Z+IR_BITS_HIGH, r23
+
+    ldd r20, Z+IR_WORD
+    cpi r20, 0
+    brne api_ir_in_message
+    cpi r22, lo8(START_SYMBOL)
+    brne api_ir_none
+    cpi r23, hi8(START_SYMBOL)
+    brne api_ir_none
+    ldi r20, 1                  ; START nalezen - cekame 1. dvojici
+    rjmp api_ir_next_word
+
+api_ir_in_message:
+    ldd r21, Z+IR_COUNT
+    dec r21
+    std Z+IR_COUNT, r21
+    brne api_ir_none
+    andi r23, 0x0F              ; porovnavame jen poslednich 12 bitu
+    movw r26, r30               ; schovame ukazatel na stav, Z ted cte flash
+    ldi r30, lo8(launch_words - 2)  ; dvojice se cisluji od 1
+    ldi r31, hi8(launch_words - 2)
+    mov r21, r20
+    lsl r21
+    add r30, r21
+    adc r31, r1
+    lpm r18, Z+
+    lpm r19, Z
+    movw r30, r26
+    cp r22, r18
+    cpc r23, r19
+    brne api_ir_restart         ; jina zprava - hledame dalsi START
+    cpi r20, IR_LAUNCH_WORDS
+    breq api_ir_found
+    inc r20
+api_ir_next_word:
+    std Z+IR_WORD, r20
+    ldi r21, 12
+    std Z+IR_COUNT, r21
+    rjmp api_ir_none
+
+api_ir_found:
+    std Z+IR_WORD, r1
+    ldi r24, 1
+    ret
+api_ir_restart:
+    std Z+IR_WORD, r1
+    rjmp api_ir_none
+api_ir_bit_not_finished:
+    std Z+IR_RAMP, r20
+    std Z+IR_INTEGRATOR, r19
+api_ir_none:
+    ldi r24, 0
+    ret
+
 ; kodovaci tabulka 4b -> 6b z RadioHead (symboly s vyvazenym poctem 0 a 1);
 ; index v tabulce = dekodovany nibble, tabulka je vzestupne serazena
 nibbles:
     .byte 0xd, 0xe, 0x13, 0x15, 0x16, 0x19, 0x1a, 0x1c
     .byte 0x23, 0x25, 0x26, 0x29, 0x2a, 0x2c, 0x32, 0x34, 0xFF ; 0xFF zarazka
+
+; zakodovane bajty zavadece 0xFF 0xB0 0x07 0x53
+launch_words:
+    .word 0x0D34, 0x0A4D, 0x035C, 0x0655
