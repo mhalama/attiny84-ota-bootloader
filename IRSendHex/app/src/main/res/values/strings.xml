@@ -32,4 +32,12 @@
     <string name="flashing_percent">%1$d %%</string>
     <string name="flashing_round">Kolo %1$d / %2$d</string>
     <string name="flashing_page">Stránka %1$d / %2$d</string>
+    <string name="app_info">Program: %1$s, verze %2$s</string>
+    <string name="no_app_info">Program nemá popis APPINFO1, do databáze se neukládá.</string>
+    <string name="programs_button">Programy z databáze (%1$d)</string>
+    <string name="programs_title">Uložené programy</string>
+    <string name="programs_empty">Zatím tu nic není. Uloží se každý načtený program s popisem APPINFO1.</string>
+    <string name="program_size">%1$d B</string>
+    <string name="close">Zavřít</string>
+    <string name="database_error">Chyba databáze: %1$s</string>
 </resources>

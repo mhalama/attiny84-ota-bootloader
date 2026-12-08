@@ -50,7 +50,9 @@ static inline uint8_t boot_ir_sample(struct boot_ir_state *state)
 }
 
 /*
- * Spusti bootloader, nevraci se. Bootloader sam zastavi Timer1 a watchdog.
+ * Spusti bootloader, nevraci se. Bootloader sam zastavi Timer1 a watchdog,
+ * registr PRR ale nemeni: pokud aplikace vypina Timer0, musi ho pred volanim
+ * zapnout (PRR = 0), jinak bootloader uvazne.
  * Ostatni periferie s prerusenim vypnete predem: po nahrani se do noveho
  * programu skace bez resetu.
  */

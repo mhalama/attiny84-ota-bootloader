@@ -12,9 +12,23 @@
 
 | Pin | Funkce |
 |---|---|
-| PB2 | PIR (budí při každé změně) |
+| PA7 | PIR (budí při každé změně) |
 | PA2 | digitální vstup s vnitřním pull-upem (např. kontakt proti GND), budí při změně |
 | PA3 | DHT22 DATA, **externí pull-up 4,7–10 kΩ na VCC** |
+| PB2 | IR přijímač pro nahrávání přes bootloader |
+
+## Nahrávání přes IR
+
+První nahrání je přes programátor (`make fuses`, `make flash` – nahraje
+aplikaci i bootloader), další přes telefon (`make send`).
+
+Změna na PB2 senzor probudí a ten asi 0,5 s poslouchá, jestli jde o zavaděč.
+Pokud ano, spustí bootloader, jinak zase usne. Během měření nebo vysílání
+může zavaděč propásnout; pak stačí `make send` zopakovat.
+
+- Rušení na IR (ovladače, slunce, zářivky) senzor budí a zvyšuje spotřebu.
+- Když po zavaděči nepřijde program, bootloader čeká bez spánku a vybíjí
+  baterii až do resetu.
 
 - Změna PIR nebo PA2 se odesílá až po debounce 50 ms (`DEBOUNCE_MS`).
 - Teplota/vlhkost se měří přibližně jednou za minutu (watchdog 4 s × 15; WDT

@@ -1,7 +1,7 @@
 # rfgwpico: brana 433 MHz -> MQTT na Pico W (RP2040)
 
-Prijima zpravy senzoru `../pohyb` pres SRX887 a posila je do MQTT, vcetne
-discovery pro Home Assistant. Obdoba `../rfgw8266`.
+Prijima zpravy senzoru `../attiny/sensor` pres SRX887 a posila je do MQTT, vcetne
+discovery pro Home Assistant.
 
 ## Zapojeni SRX887
 
@@ -22,7 +22,7 @@ Piny Pica nejsou 5 V tolerantni, modul proto napajej z 3V3.
     make flash
     picocom /dev/ttyACM0               # vypis
 
-Klic je v `../pico/keys.h` a musi odpovidat `../pohyb/main.c`.
+Klic je v `../pico/keys.h` a musi odpovidat `../attiny/sensor/main.c`.
 
 ## MQTT (vychozi tema `rfgwpico`)
 

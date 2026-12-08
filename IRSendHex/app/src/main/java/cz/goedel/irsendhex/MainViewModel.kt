@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import cz.goedel.irsendhex.ir.AppInfo
 import cz.goedel.irsendhex.ir.BootProtocol
 import cz.goedel.irsendhex.ir.Firmware
 import cz.goedel.irsendhex.ir.IrHexSender
@@ -17,6 +18,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -34,7 +38,9 @@ data class Settings(
         get() = startSymbol.takeIf { it.length == 4 }?.toIntOrNull(16)?.takeIf { it >= 0 }
 }
 
-class LoadedFile(val name: String, val firmware: Firmware)
+class LoadedFile(val name: String, val firmware: Firmware) {
+    val appInfo: AppInfo? = AppInfo.find(firmware)
+}
 
 data class Progress(val round: Int, val rounds: Int, val message: Int, val messages: Int) {
     val fraction: Float
@@ -55,6 +61,7 @@ class MainViewModel(
     private val fileReader: HexFileReader,
     private val irHexSender: IrHexSender,
     private val socketServer: HexSocketServer,
+    private val programRepository: ProgramRepository,
     private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
@@ -72,6 +79,12 @@ class MainViewModel(
         private set
     var status by mutableStateOf<Status>(Status.Idle)
         private set
+    var databaseError by mutableStateOf<String?>(null)
+        private set
+
+    val programs: StateFlow<List<StoredProgram>> = programRepository.programs
+        .catch { databaseError = it.message ?: it.toString() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val sending: Boolean get() = status is Status.Launching || status is Status.Sending
     val validSocketPort: Int? get() = socketPortText.toIntOrNull()?.takeIf { it in 1..65535 }
@@ -118,11 +131,45 @@ class MainViewModel(
         status = Status.Idle
         loadJob = viewModelScope.launch(mainDispatcher) {
             try {
-                file = withContext(ioDispatcher) { fileReader.read(uri) }
+                val loaded = withContext(ioDispatcher) { fileReader.read(uri) }
+                file = loaded
+                store(loaded)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 status = Status.Error(e.message ?: e.toString())
+            }
+        }
+    }
+
+    /** Připraví program z databáze k odeslání, stejně jako otevřený soubor. */
+    fun select(id: Long) {
+        if (sending) return
+        loadJob?.cancel()
+        file = null
+        status = Status.Idle
+        databaseError = null
+        loadJob = viewModelScope.launch(mainDispatcher) {
+            try {
+                file = programRepository.load(id) ?: error("Program už v databázi není")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                status = Status.Error(e.message ?: e.toString())
+            }
+        }
+    }
+
+    /** Ukládá se nezávisle na odesílání; chyba databáze mu nesmí bránit. */
+    private fun store(loaded: LoadedFile) {
+        databaseError = null
+        viewModelScope.launch(mainDispatcher) {
+            try {
+                programRepository.save(loaded)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                databaseError = e.message ?: e.toString()
             }
         }
     }
@@ -142,7 +189,9 @@ class MainViewModel(
                 )
             }
             loadJob?.cancel()
-            file = LoadedFile(sourceName, firmware)
+            val loaded = LoadedFile(sourceName, firmware)
+            file = loaded
+            store(loaded)
             val config = settings
             if (!hasEmitter) {
                 val msg = "Tento telefon nemá IR vysílač."

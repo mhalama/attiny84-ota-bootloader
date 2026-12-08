@@ -3,6 +3,9 @@ package cz.goedel.irsendhex.di
 import android.content.Context
 import android.content.SharedPreferences
 import android.hardware.ConsumerIrManager
+import app.cash.sqldelight.driver.android.AndroidSqliteDriver
+import cz.goedel.irsendhex.ProgramRepository
+import cz.goedel.irsendhex.db.ProgramDatabase
 import cz.goedel.irsendhex.HexFileReader
 import cz.goedel.irsendhex.MainViewModel
 import cz.goedel.irsendhex.SettingsRepository
@@ -26,6 +29,8 @@ val appModule = module {
         AndroidIrTransmitter(manager)
     }
     single { IrHexSender(get()) }
+    single { ProgramDatabase(AndroidSqliteDriver(ProgramDatabase.Schema, androidContext(), "programs.db")) }
+    single { ProgramRepository(get()) }
     factory { HexSocketServer() }
-    viewModel { MainViewModel(get(), get(), get(), get()) }
+    viewModel { MainViewModel(get(), get(), get(), get(), get()) }
 }

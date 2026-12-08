@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -20,10 +21,13 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -31,6 +35,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -38,13 +44,18 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -56,8 +67,8 @@ import androidx.compose.ui.unit.dp
 import cz.goedel.irsendhex.ir.BootProtocol
 import cz.goedel.irsendhex.socket.SocketServerState
 import cz.goedel.irsendhex.ui.theme.IRSendHexTheme
-import org.koin.androidx.viewmodel.ext.android.viewModel
 import kotlin.math.roundToInt
+import org.koin.androidx.viewmodel.ext.android.viewModel
 
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModel()
@@ -81,6 +92,18 @@ private fun MainScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
         if (uri != null) vm.open(uri)
     }
     val socketState by vm.socketState.collectAsState()
+    val programs by vm.programs.collectAsState()
+    var showPrograms by rememberSaveable { mutableStateOf(false) }
+    if (showPrograms) {
+        ProgramDialog(
+            programs = programs,
+            onSelect = {
+                showPrograms = false
+                vm.select(it)
+            },
+            onDismiss = { showPrograms = false },
+        )
+    }
     val view = LocalView.current
     DisposableEffect(vm.sending) {
         view.keepScreenOn = vm.sending
@@ -95,7 +118,9 @@ private fun MainScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
         AnimatedVisibility(visible = vm.status !is Status.Idle) {
             FlashingProgressCard(
                 status = vm.status,
-                fileName = vm.file?.name,
+                fileName = vm.file?.let { file ->
+                    file.appInfo?.let { "${it.name} ${it.version}" } ?: file.name
+                },
                 onCancel = vm::cancel,
                 modifier = Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 4.dp),
             )
@@ -130,6 +155,16 @@ private fun MainScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                 enabled = !vm.sending,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(stringResource(R.string.open_file)) }
+
+            OutlinedButton(
+                onClick = { showPrograms = true },
+                enabled = !vm.sending,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(R.string.programs_button, programs.size)) }
+
+            vm.databaseError?.let {
+                Text(stringResource(R.string.database_error, it), color = MaterialTheme.colorScheme.error)
+            }
 
             vm.file?.let { FileInfo(it, vm.settings) }
 
@@ -241,6 +276,14 @@ private fun FileInfo(file: LoadedFile, settings: Settings) {
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             Text(file.name, style = MaterialTheme.typography.titleMedium)
+            val info = file.appInfo
+            Text(
+                if (info != null) {
+                    stringResource(R.string.app_info, info.name, info.version)
+                } else {
+                    stringResource(R.string.no_app_info)
+                }
+            )
             Text(stringResource(R.string.file_info, file.firmware.byteCount, pages))
             Text(stringResource(R.string.duration, seconds))
             if (file.firmware.pages.first().address != 0) {
@@ -248,6 +291,37 @@ private fun FileInfo(file: LoadedFile, settings: Settings) {
             }
         }
     }
+}
+
+@Composable
+private fun ProgramDialog(
+    programs: List<StoredProgram>,
+    onSelect: (Long) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.programs_title)) },
+        text = {
+            if (programs.isEmpty()) {
+                Text(stringResource(R.string.programs_empty))
+            } else {
+                LazyColumn {
+                    items(programs, key = { it.id }) { program ->
+                        ListItem(
+                            headlineContent = { Text("${program.name} ${program.version}") },
+                            supportingContent = { Text(stringResource(R.string.program_size, program.size)) },
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            modifier = Modifier.clickable { onSelect(program.id) },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) }
+        },
+    )
 }
 
 @Composable

@@ -1,10 +1,12 @@
 /* Sensor node: ATtiny84 @ 8 MHz.
- *   PB2 PIR, PA2 digital input (pull-up, e.g. contact to GND), PA3 DHT22,
- *   PB0 STX882 data, PB1 LED.
+ *   PA7 PIR, PA2 digital input (pull-up, e.g. contact to GND), PA3 DHT22,
+ *   PB0 STX882 data, PB1 LED, PB2 IR receiver (used by the bootloader).
  * Sleeps in power-down. Wakes on: change of PIR or digital input (pin change,
  * debounced) and every ~60 s (watchdog, temperature). Each report carries the
  * state of all inputs plus temperature/humidity and battery voltage,
- * Speck64/128 encrypted. */
+ * Speck64/128 encrypted.
+ * Activity on the IR receiver also wakes the node: it listens for a while for
+ * the launch message and, if it comes, jumps to the bootloader. */
 #include <avr/io.h>
 #include <avr/interrupt.h>
 #include <avr/sleep.h>
@@ -13,13 +15,18 @@
 #include <avr/pgmspace.h>
 #include "ask_tx.h"
 #include <util/delay.h>
+#include "bootloader_api.h"
 #include "dht22.h"
 #include "proto.h"
 #include "vbat.h"
 
-#define PIR_PIN        PB2          /* PCINT10 (port B) */
+#define PIR_PIN        PA7          /* PCINT7 (port A) */
 #define DIN_PIN        PA2          /* PCINT2, internal pull-up */
-#define DEVICE_ID      0x02
+#define IR_PIN         PB2          /* PCINT10, fixed by the bootloader */
+
+// 1 - chodba, 2 - obyvak, 3 - DEV
+#define DEVICE_ID      0x03         /* unique device ID (same on the receiver) */
+
 #define RX_ADDR        0xFF         /* RH broadcast */
 #define REPEATS        4            /* same counter -> receiver dedups */
 #define CTR_STEP       64           /* EEPROM write once per 64 events */
@@ -28,6 +35,7 @@
 #define MEASURE_S      60           /* temperature period (WDT osc. is +-10 %) */
 #define MEASURE_TICKS  (MEASURE_S / WDT_TICK_S)
 #define DHT_SETTLE_MS  1500         /* DHT22 needs ~1 s after power-up */
+#define IR_LISTEN_MS   400          /* covers the 3 repeated launch messages */
 
 /* !!! replace with your own random key (same on the receiver) */
 static const uint32_t key[4] PROGMEM = {
@@ -42,9 +50,52 @@ static int16_t  temp;
 static uint16_t hum;
 static uint8_t  temp_ok;
 
-EMPTY_INTERRUPT(PCINT0_vect)        /* port A: digital input */
-EMPTY_INTERRUPT(PCINT1_vect)        /* port B: PIR */
+static volatile uint8_t ir_activity;    /* IR receiver pin has changed */
+static struct boot_ir_state ir;
+
+EMPTY_INTERRUPT(PCINT0_vect)        /* port A: PIR, digital input */
+ISR(PCINT1_vect) { ir_activity = 1; }   /* port B: IR receiver */
 ISR(WDT_vect) { ticks++; }
+
+/* The bootloader is entered without a reset and the new program is started
+ * without one too, so undo what could break either of them. The bootloader
+ * itself stops the watchdog and Timer1. */
+static void __attribute__((noreturn)) enter_bootloader(void)
+{
+    cli();
+    GIMSK = 0;                          /* pin change interrupts off */
+    PCMSK0 = 0;
+    PCMSK1 = 0;
+    PRR = 0;                            /* bootloader needs Timer0 */
+    boot_start();
+}
+
+ISR(TIM1_COMPA_vect)                    /* runs only inside ir_listen() */
+{
+    if (boot_ir_sample(&ir))
+        enter_bootloader();
+}
+
+/* After IR activity wait for the launch message. Does nothing otherwise.
+ * Uses Timer1, so it must not run during ask_send(). */
+static void ir_listen(void)
+{
+    uint16_t ms;
+
+    if (!ir_activity)
+        return;
+
+    PRR &= ~_BV(PRTIM1);
+    boot_ir_init(&ir);
+    sei();
+    for (ms = 0; ms < IR_LISTEN_MS; ms++)
+        _delay_ms(1);                   /* longer in fact: sampling ISR */
+
+    TIMSK1 = 0;                         /* nothing came, Timer1 off again */
+    TCCR1B = 0;
+    PRR |= _BV(PRTIM1);
+    ir_activity = 0;
+}
 
 static void sleep_now(void)         /* call with interrupts disabled */
 {
@@ -61,7 +112,7 @@ static void sleep_now(void)         /* call with interrupts disabled */
 /* raw inputs in ST_* bit positions */
 static uint8_t read_inputs(void)
 {
-    return ((PINB >> PIR_PIN) & 1 ? ST_PIR : 0)
+    return ((PINA >> PIR_PIN) & 1 ? ST_PIR : 0)
          | ((PINA >> DIN_PIN) & 1 ? ST_DIN : 0);
 }
 
@@ -100,8 +151,10 @@ static void report(uint8_t event, uint8_t inputs)
     proto_build(kw, counter, DEVICE_ID, event, status, temp, hum,
                 vbat_read(), pkt);
 
-    for (k = 0; k < REPEATS; k++)
+    for (k = 0; k < REPEATS; k++) {
         ask_send(RX_ADDR, DEVICE_ID, (uint8_t)counter, 0, pkt, sizeof pkt);
+        ir_listen();                    /* do not miss the launch message */
+    }
     counter++;
 }
 
@@ -112,9 +165,10 @@ int main(void)
     MCUSR = 0;
     wdt_disable();
 
-    /* power: pull-ups everywhere except PIR (it drives its own pin) */
-    DDRA  = 0;  PORTA = 0xFF;
-    DDRB  = 0;  PORTB = (uint8_t)~_BV(PIR_PIN);
+    /* power: pull-ups everywhere except PIR and IR receiver (they drive
+     * their own pins) */
+    DDRA  = 0;  PORTA = (uint8_t)~_BV(PIR_PIN);
+    DDRB  = 0;  PORTB = (uint8_t)~_BV(IR_PIN);
     ask_init();
     ADCSRA = 0;
     ACSR   = _BV(ACD);
@@ -133,8 +187,8 @@ int main(void)
     report(EV_BOOT, reported);
 
     /* wake sources: pin change on PIR + digital input, watchdog tick */
-    PCMSK0 = _BV(DIN_PIN);                      /* PCINT2 */
-    PCMSK1 = _BV(PIR_PIN);                      /* PCINT10 */
+    PCMSK0 = _BV(DIN_PIN) | _BV(PIR_PIN);       /* PCINT2, PCINT7 */
+    PCMSK1 = _BV(IR_PIN);                       /* PCINT10 */
     GIFR   = _BV(PCIF0) | _BV(PCIF1);
     GIMSK  = _BV(PCIE0) | _BV(PCIE1);
     wdt_reset();
@@ -146,10 +200,12 @@ int main(void)
         uint8_t in, event = 0, t;
 
         cli();
-        if (read_inputs() == reported && ticks < MEASURE_TICKS)
+        if (read_inputs() == reported && ticks < MEASURE_TICKS && !ir_activity)
             sleep_now();
         else
             sei();
+
+        ir_listen();
 
         in = read_inputs();
         if (in != reported) {
