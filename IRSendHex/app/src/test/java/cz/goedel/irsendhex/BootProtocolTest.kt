@@ -61,6 +61,21 @@ class BootProtocolTest {
     }
 
     @Test
+    fun launcherMatchesBootloader() {
+        val launcher = BootProtocol.launch(0x4655)
+        assertEquals(BootProtocol.LAUNCH_BITS * 500, launcher.durationUs)
+        // stejné dvojice symbolů jako launch_words v bootloader.S
+        val body = byteArrayOf(0xFF.toByte(), 0xB0.toByte(), 0x07, 0x53)
+        val bits = BootProtocol.bits(body, 0x4655)
+        val words = bits.drop(36 + 16).chunked(12) { word ->
+            word.fold(0) { acc, bit -> acc * 2 + if (bit) 1 else 0 }
+        }
+        assertEquals(listOf(0x0D34, 0x0A4D, 0x035C, 0x0655), words)
+        assertEquals(0, BootProtocol.crc8(body))
+        assertArrayEquals(BootProtocol.pattern(bits), launcher.pattern)
+    }
+
+    @Test
     fun hexIsSplitIntoPaddedPages() {
         val text = listOf(record(0x003F, 0, 1, 2), record(0x0100, 0, 3), eof).joinToString("\r\n")
         val firmware = IntelHex.parse(text)

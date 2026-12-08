@@ -13,6 +13,20 @@ class HexFormatException(message: String) : Exception(message)
  * Stránky bez jediného bajtu se neposílají, mezery uvnitř stránky se doplní 0xFF.
  */
 object IntelHex {
+    const val MAX_FILE_CHARS = 256 * 1024
+
+    /** Zda řádek představuje platný koncový záznam (typ 0x01) Intel HEX. */
+    fun isEofRecord(rawLine: String): Boolean {
+        val line = rawLine.trim()
+        if (line.length < 11 || line[0] != ':') return false
+        val digits = line.substring(1)
+        if (digits.length % 2 != 0) return false
+        if (!digits.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) return false
+        val b = IntArray(digits.length / 2) { digits.substring(2 * it, 2 * it + 2).toInt(16) }
+        val count = b[0]
+        return b.size == count + 5 && (b.sum() and 0xFF) == 0 && b[3] == 0x01
+    }
+
     fun parse(text: String): Firmware {
         val pages = sortedMapOf<Int, ByteArray>()
         val used = HashMap<Int, Byte>()

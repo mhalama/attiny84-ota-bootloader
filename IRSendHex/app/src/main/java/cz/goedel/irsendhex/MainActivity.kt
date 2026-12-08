@@ -6,18 +6,29 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.viewModels
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -25,19 +36,31 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import cz.goedel.irsendhex.ir.BootProtocol
+import cz.goedel.irsendhex.socket.SocketServerState
 import cz.goedel.irsendhex.ui.theme.IRSendHexTheme
+import org.koin.androidx.viewmodel.ext.android.viewModel
 import kotlin.math.roundToInt
 
 class MainActivity : ComponentActivity() {
-    private val viewModel: MainViewModel by viewModels()
+    private val viewModel: MainViewModel by viewModel()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -57,6 +80,7 @@ private fun MainScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.open(uri)
     }
+    val socketState by vm.socketState.collectAsState()
     val view = LocalView.current
     DisposableEffect(vm.sending) {
         view.keepScreenOn = vm.sending
@@ -66,40 +90,143 @@ private fun MainScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
             .fillMaxSize()
-            .imePadding()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .imePadding(),
     ) {
-        Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
-        if (!vm.hasEmitter) {
-            Text(stringResource(R.string.no_emitter), color = MaterialTheme.colorScheme.error)
+        AnimatedVisibility(visible = vm.status !is Status.Idle) {
+            FlashingProgressCard(
+                status = vm.status,
+                fileName = vm.file?.name,
+                onCancel = vm::cancel,
+                modifier = Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 4.dp),
+            )
         }
 
-        OutlinedButton(
-            // HEX soubory nemají ustálený MIME typ, proto se nefiltruje
-            onClick = { picker.launch(arrayOf("*/*")) },
-            enabled = !vm.sending,
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text(stringResource(R.string.open_file)) }
-
-        vm.file?.let { FileInfo(it, vm.settings) }
-
-        SettingsForm(vm.settings, enabled = !vm.sending, onChange = vm::update)
-
-        if (vm.sending) {
-            OutlinedButton(onClick = vm::cancel, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.cancel))
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
+            if (!vm.hasEmitter) {
+                Text(stringResource(R.string.no_emitter), color = MaterialTheme.colorScheme.error)
             }
-        } else {
-            Button(
-                onClick = vm::send,
-                enabled = vm.hasEmitter && vm.file != null && vm.settings.startSymbolValue != null,
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(stringResource(R.string.send)) }
-        }
 
-        StatusView(vm.status)
+            SocketServerCard(
+                state = socketState,
+                portText = vm.socketPortText,
+                portValid = vm.validSocketPort != null,
+                sending = vm.sending,
+                onPortChange = vm::updateSocketPort,
+                onToggle = { enabled ->
+                    if (enabled) vm.startSocketServer() else vm.stopSocketServer()
+                },
+            )
+
+            OutlinedButton(
+                // HEX soubory nemají ustálený MIME typ, proto se nefiltruje
+                onClick = { picker.launch(arrayOf("*/*")) },
+                enabled = !vm.sending,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(R.string.open_file)) }
+
+            vm.file?.let { FileInfo(it, vm.settings) }
+
+            SettingsForm(vm.settings, enabled = !vm.sending, onChange = vm::update)
+
+            if (vm.sending) {
+                OutlinedButton(onClick = vm::cancel, modifier = Modifier.fillMaxWidth()) {
+                    Text(stringResource(R.string.cancel))
+                }
+            } else {
+                Button(
+                    onClick = vm::send,
+                    enabled = vm.hasEmitter && vm.file != null && vm.settings.startSymbolValue != null,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(stringResource(R.string.send)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SocketServerCard(
+    state: SocketServerState,
+    portText: String,
+    portValid: Boolean,
+    sending: Boolean,
+    onPortChange: (String) -> Unit,
+    onToggle: (Boolean) -> Unit,
+) {
+    val isListening = state is SocketServerState.Listening
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(R.string.socket_title),
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Switch(
+                    checked = isListening,
+                    onCheckedChange = onToggle,
+                    enabled = !sending && (isListening || portValid),
+                )
+            }
+
+            OutlinedTextField(
+                value = portText,
+                onValueChange = onPortChange,
+                label = { Text(stringResource(R.string.socket_port)) },
+                isError = !portValid,
+                singleLine = true,
+                enabled = !isListening && !sending,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            when (state) {
+                SocketServerState.Stopped -> {
+                    Text(
+                        stringResource(R.string.socket_stopped),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+
+                is SocketServerState.Listening -> {
+                    val primaryHost = state.addresses.firstOrNull() ?: "0.0.0.0"
+                    val endpoints = if (state.addresses.isEmpty()) {
+                        "0.0.0.0:${state.port}"
+                    } else {
+                        state.addresses.joinToString(", ") { "$it:${state.port}" }
+                    }
+                    Text(
+                        stringResource(R.string.socket_listening, endpoints),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        stringResource(R.string.socket_usage_hint, primaryHost, state.port),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                is SocketServerState.Error -> {
+                    Text(
+                        stringResource(R.string.socket_error, state.message),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -107,7 +234,10 @@ private fun MainScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
 private fun FileInfo(file: LoadedFile, settings: Settings) {
     val pages = file.firmware.pages.size
     val messageMs = BootProtocol.MESSAGE_BITS * settings.bitUs / 1000.0 + settings.gapMs
-    val seconds = (settings.rounds * pages * messageMs / 1000.0).roundToInt()
+    val launchMs = BootProtocol.LAUNCH_REPEATS *
+        (BootProtocol.LAUNCH_BITS * settings.bitUs / 1000.0 + settings.gapMs) +
+        BootProtocol.LAUNCH_WAIT_MS
+    val seconds = ((launchMs + settings.rounds * pages * messageMs) / 1000.0).roundToInt()
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
             Text(file.name, style = MaterialTheme.typography.titleMedium)
@@ -162,30 +292,306 @@ private fun SettingsForm(settings: Settings, enabled: Boolean, onChange: (Settin
             enabled = enabled,
         )
 
-        OutlinedTextField(
+        Spacer(modifier = Modifier.height(8.dp))
+        StartSymbolSelector(
             value = settings.startSymbol,
-            onValueChange = { onChange(settings.copy(startSymbol = it.trim().uppercase().take(4))) },
-            label = { Text(stringResource(R.string.start_symbol)) },
-            isError = settings.startSymbolValue == null,
-            singleLine = true,
+            isValid = settings.startSymbolValue != null,
+            predefinedSymbols = BootProtocol.PREDEFINED_START_SYMBOLS,
             enabled = enabled,
-            modifier = Modifier.fillMaxWidth(),
+            onValueChange = { onChange(settings.copy(startSymbol = it)) },
         )
     }
 }
 
 @Composable
-private fun StatusView(status: Status) {
-    when (status) {
-        Status.Idle -> Unit
-        is Status.Sending -> {
-            val p = status.progress
-            LinearProgressIndicator(progress = { p.fraction }, modifier = Modifier.fillMaxWidth())
-            Text(stringResource(R.string.progress, p.round, p.rounds, p.message, p.messages))
-        }
+private fun StartSymbolSelector(
+    value: String,
+    isValid: Boolean,
+    predefinedSymbols: List<String>,
+    enabled: Boolean,
+    modifier: Modifier = Modifier,
+    onValueChange: (String) -> Unit = {},
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        OutlinedTextField(
+            value = value,
+            onValueChange = { input ->
+                val hexOnly = input.uppercase()
+                    .filter { it in '0'..'9' || it in 'A'..'F' }
+                    .take(4)
+                onValueChange(hexOnly)
+            },
+            label = { Text(stringResource(R.string.start_symbol)) },
+            prefix = { Text("0x") },
+            isError = !isValid,
+            supportingText = if (!isValid) {
+                { Text(stringResource(R.string.start_symbol_error)) }
+            } else {
+                null
+            },
+            singleLine = true,
+            enabled = enabled,
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.Characters,
+                autoCorrectEnabled = false,
+                keyboardType = KeyboardType.Ascii,
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
 
-        Status.Done -> Text(stringResource(R.string.done))
-        Status.Cancelled -> Text(stringResource(R.string.cancelled))
-        is Status.Error -> Text(status.message, color = MaterialTheme.colorScheme.error)
+        Text(
+            text = stringResource(R.string.start_symbol_presets),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            for (symbol in predefinedSymbols) {
+                FilterChip(
+                    selected = value.equals(symbol, ignoreCase = true),
+                    onClick = { onValueChange(symbol) },
+                    enabled = enabled,
+                    label = { Text(symbol) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FlashingProgressCard(
+    status: Status,
+    fileName: String?,
+    modifier: Modifier = Modifier,
+    onCancel: () -> Unit = {},
+) {
+    if (status is Status.Idle) return
+
+    val containerColor = when (status) {
+        Status.Launching, is Status.Sending -> MaterialTheme.colorScheme.primaryContainer
+        Status.Done -> MaterialTheme.colorScheme.secondaryContainer
+        Status.Cancelled -> MaterialTheme.colorScheme.surfaceVariant
+        is Status.Error -> MaterialTheme.colorScheme.errorContainer
+        Status.Idle -> MaterialTheme.colorScheme.surface
+    }
+    val contentColor = when (status) {
+        Status.Launching, is Status.Sending -> MaterialTheme.colorScheme.onPrimaryContainer
+        Status.Done -> MaterialTheme.colorScheme.onSecondaryContainer
+        Status.Cancelled -> MaterialTheme.colorScheme.onSurfaceVariant
+        is Status.Error -> MaterialTheme.colorScheme.onErrorContainer
+        Status.Idle -> MaterialTheme.colorScheme.onSurface
+    }
+    val titleRes = when (status) {
+        Status.Launching -> R.string.flashing_title_launching
+        is Status.Sending -> R.string.flashing_title_sending
+        Status.Done -> R.string.flashing_title_done
+        Status.Cancelled -> R.string.flashing_title_cancelled
+        is Status.Error -> R.string.flashing_title_error
+        Status.Idle -> R.string.app_name
+    }
+
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = containerColor,
+            contentColor = contentColor,
+        ),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(titleRes),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    if (!fileName.isNullOrBlank()) {
+                        Text(
+                            text = fileName,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+
+                when (status) {
+                    Status.Launching -> {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(28.dp),
+                            strokeWidth = 3.dp,
+                            color = contentColor,
+                        )
+                    }
+
+                    is Status.Sending -> {
+                        val percent = (status.progress.fraction * 100f).roundToInt().coerceIn(0, 100)
+                        Text(
+                            text = stringResource(R.string.flashing_percent, percent),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+
+                    Status.Done -> {
+                        Text(
+                            text = stringResource(R.string.flashing_percent, 100),
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+
+                    else -> Unit
+                }
+            }
+
+            when (status) {
+                Status.Launching -> {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(10.dp)
+                            .clip(RoundedCornerShape(5.dp)),
+                        strokeCap = StrokeCap.Round,
+                    )
+                    Text(
+                        text = stringResource(R.string.launching),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+
+                is Status.Sending -> {
+                    val p = status.progress
+                    val animatedProgress by animateFloatAsState(
+                        targetValue = p.fraction.coerceIn(0f, 1f),
+                        label = "flashingProgress",
+                    )
+                    LinearProgressIndicator(
+                        progress = { animatedProgress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(10.dp)
+                            .clip(RoundedCornerShape(5.dp)),
+                        strokeCap = StrokeCap.Round,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.flashing_round, p.round, p.rounds),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        Text(
+                            text = stringResource(R.string.flashing_page, p.message, p.messages),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+
+                Status.Done -> {
+                    LinearProgressIndicator(
+                        progress = { 1f },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(10.dp)
+                            .clip(RoundedCornerShape(5.dp)),
+                        strokeCap = StrokeCap.Round,
+                    )
+                    Text(
+                        text = stringResource(R.string.done),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+
+                Status.Cancelled -> {
+                    Text(
+                        text = stringResource(R.string.cancelled),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+
+                is Status.Error -> {
+                    Text(
+                        text = status.message,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+
+                Status.Idle -> Unit
+            }
+
+            if (status is Status.Launching || status is Status.Sending) {
+                OutlinedButton(
+                    onClick = onCancel,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = contentColor),
+                    border = BorderStroke(1.dp, contentColor.copy(alpha = 0.5f)),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun StartSymbolSelectorPreview() {
+    IRSendHexTheme {
+        StartSymbolSelector(
+            value = BootProtocol.PREDEFINED_START_SYMBOLS.first(),
+            isValid = true,
+            predefinedSymbols = BootProtocol.PREDEFINED_START_SYMBOLS,
+            enabled = true,
+            modifier = Modifier.padding(16.dp),
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun FlashingProgressCardSendingPreview() {
+    IRSendHexTheme {
+        FlashingProgressCard(
+            status = Status.Sending(Progress(round = 2, rounds = 3, message = 5, messages = 12)),
+            fileName = "firmware.hex",
+            modifier = Modifier.padding(16.dp),
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun FlashingProgressCardLaunchingPreview() {
+    IRSendHexTheme {
+        FlashingProgressCard(
+            status = Status.Launching,
+            fileName = "socket (192.168.1.42)",
+            modifier = Modifier.padding(16.dp),
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun FlashingProgressCardDonePreview() {
+    IRSendHexTheme {
+        FlashingProgressCard(
+            status = Status.Done,
+            fileName = "firmware.hex",
+            modifier = Modifier.padding(16.dp),
+        )
     }
 }

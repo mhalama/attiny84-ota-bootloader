@@ -1,0 +1,31 @@
+package cz.goedel.irsendhex.di
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.hardware.ConsumerIrManager
+import cz.goedel.irsendhex.HexFileReader
+import cz.goedel.irsendhex.MainViewModel
+import cz.goedel.irsendhex.SettingsRepository
+import cz.goedel.irsendhex.SharedPreferencesSettingsRepository
+import cz.goedel.irsendhex.ir.AndroidIrTransmitter
+import cz.goedel.irsendhex.ir.IrHexSender
+import cz.goedel.irsendhex.ir.IrTransmitter
+import cz.goedel.irsendhex.socket.HexSocketServer
+import org.koin.android.ext.koin.androidContext
+import org.koin.core.module.dsl.viewModel
+import org.koin.dsl.module
+
+val appModule = module {
+    single<SharedPreferences> {
+        androidContext().getSharedPreferences("settings", Context.MODE_PRIVATE)
+    }
+    single<SettingsRepository> { SharedPreferencesSettingsRepository(get()) }
+    single { HexFileReader(androidContext().contentResolver) }
+    single<IrTransmitter> {
+        val manager = androidContext().getSystemService(Context.CONSUMER_IR_SERVICE) as? ConsumerIrManager
+        AndroidIrTransmitter(manager)
+    }
+    single { IrHexSender(get()) }
+    factory { HexSocketServer() }
+    viewModel { MainViewModel(get(), get(), get(), get()) }
+}

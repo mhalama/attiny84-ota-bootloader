@@ -1,25 +1,23 @@
 package cz.goedel.irsendhex
 
-import android.app.Application
-import android.content.Context
-import android.hardware.ConsumerIrManager
 import android.net.Uri
-import android.os.SystemClock
-import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.core.content.edit
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cz.goedel.irsendhex.ir.BootProtocol
 import cz.goedel.irsendhex.ir.Firmware
-import cz.goedel.irsendhex.ir.IntelHex
+import cz.goedel.irsendhex.ir.IrHexSender
+import cz.goedel.irsendhex.socket.HexReceiveResult
+import cz.goedel.irsendhex.socket.HexSocketServer
+import cz.goedel.irsendhex.socket.SocketServerState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -29,6 +27,7 @@ data class Settings(
     val gapMs: Int = 20,
     val bitUs: Int = BootProtocol.BIT_US,
     val startSymbol: String = "%04X".format(BootProtocol.DEFAULT_START_SYMBOL),
+    val socketPort: Int = HexSocketServer.DEFAULT_PORT,
 ) {
     /** Hodnota START symbolu, nebo null, pokud to nejsou 4 hex číslice. */
     val startSymbolValue: Int?
@@ -44,49 +43,72 @@ data class Progress(val round: Int, val rounds: Int, val message: Int, val messa
 
 sealed interface Status {
     data object Idle : Status
+    data object Launching : Status
     data class Sending(val progress: Progress) : Status
     data object Done : Status
     data object Cancelled : Status
     data class Error(val message: String) : Status
 }
 
-class MainViewModel(app: Application) : AndroidViewModel(app) {
-    private val ir = app.getSystemService(Context.CONSUMER_IR_SERVICE) as? ConsumerIrManager
-    private val prefs = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
+class MainViewModel(
+    private val settingsRepository: SettingsRepository,
+    private val fileReader: HexFileReader,
+    private val irHexSender: IrHexSender,
+    private val socketServer: HexSocketServer,
+    private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) : ViewModel() {
     private var job: Job? = null
     private var loadJob: Job? = null
 
-    val hasEmitter: Boolean = ir?.hasIrEmitter() == true
+    val hasEmitter: Boolean = irHexSender.hasEmitter
+    val socketState: StateFlow<SocketServerState> = socketServer.state
 
-    var settings by mutableStateOf(loadSettings())
+    var settings by mutableStateOf(settingsRepository.load())
+        private set
+    var socketPortText by mutableStateOf(settings.socketPort.toString())
         private set
     var file by mutableStateOf<LoadedFile?>(null)
         private set
     var status by mutableStateOf<Status>(Status.Idle)
         private set
 
-    val sending: Boolean get() = status is Status.Sending
+    val sending: Boolean get() = status is Status.Launching || status is Status.Sending
+    val validSocketPort: Int? get() = socketPortText.toIntOrNull()?.takeIf { it in 1..65535 }
+
+    init {
+        startSocketServer()
+    }
 
     fun update(new: Settings) {
         settings = new
-        prefs.edit {
-            putInt("carrierHz", new.carrierHz)
-            putInt("rounds", new.rounds)
-            putInt("gapMs", new.gapMs)
-            putInt("bitUs", new.bitUs)
-            if (new.startSymbolValue != null) putString("startSymbol", new.startSymbol)
+        settingsRepository.save(new)
+    }
+
+    fun updateSocketPort(raw: String) {
+        val filtered = raw.filter { it.isDigit() }.take(5)
+        socketPortText = filtered
+        val parsed = filtered.toIntOrNull()?.takeIf { it in 1..65535 } ?: return
+        if (parsed != settings.socketPort) {
+            update(settings.copy(socketPort = parsed))
         }
     }
 
-    private fun loadSettings(): Settings {
-        val d = Settings()
-        return Settings(
-            carrierHz = prefs.getInt("carrierHz", d.carrierHz),
-            rounds = prefs.getInt("rounds", d.rounds),
-            gapMs = prefs.getInt("gapMs", d.gapMs),
-            bitUs = prefs.getInt("bitUs", d.bitUs),
-            startSymbol = prefs.getString("startSymbol", null) ?: d.startSymbol,
-        )
+    fun startSocketServer() {
+        val port = validSocketPort ?: settings.socketPort
+        viewModelScope.launch(mainDispatcher) {
+            socketServer.start(
+                scope = viewModelScope,
+                port = port,
+                onHexReceived = ::handleSocketHex,
+            )
+        }
+    }
+
+    fun stopSocketServer() {
+        viewModelScope.launch(mainDispatcher) {
+            socketServer.stop()
+        }
     }
 
     fun open(uri: Uri) {
@@ -94,78 +116,80 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         loadJob?.cancel()
         file = null
         status = Status.Idle
-        loadJob = viewModelScope.launch {
+        loadJob = viewModelScope.launch(mainDispatcher) {
             try {
-                file = withContext(Dispatchers.IO) { read(uri) }
+                file = withContext(ioDispatcher) { fileReader.read(uri) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 status = Status.Error(e.message ?: e.toString())
             }
         }
-    }
-
-    private fun read(uri: Uri): LoadedFile {
-        val resolver = getApplication<Application>().contentResolver
-        val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-            ?.use { if (it.moveToFirst()) it.getString(0) else null }
-            ?: uri.lastPathSegment.orEmpty()
-        val input = resolver.openInputStream(uri) ?: error("Soubor nelze otevřít")
-        val text = input.bufferedReader(Charsets.US_ASCII).use { reader ->
-            val buffer = CharArray(MAX_FILE_CHARS + 1)
-            var length = 0
-            while (length < buffer.size) {
-                val n = reader.read(buffer, length, buffer.size - length)
-                if (n < 0) break
-                length += n
-            }
-            require(length <= MAX_FILE_CHARS) { "Soubor je příliš velký" }
-            String(buffer, 0, length)
-        }
-        return LoadedFile(name, IntelHex.parse(text))
     }
 
     fun send() {
-        val manager = ir ?: return
         val firmware = file?.firmware ?: return
         val config = settings
-        val startSymbol = config.startSymbolValue ?: return
-        if (!hasEmitter || job?.isActive == true) return
+        if (!hasEmitter || config.startSymbolValue == null || job?.isActive == true) return
+        launchSend(firmware, config)
+    }
 
-        val messages = BootProtocol.round(firmware, startSymbol, config.bitUs)
-        status = Status.Sending(Progress(1, config.rounds, 0, messages.size))
-        job = viewModelScope.launch {
+    private suspend fun handleSocketHex(sourceName: String, firmware: Firmware): HexReceiveResult {
+        val deferred = withContext(mainDispatcher) {
+            if (job?.isActive == true) {
+                return@withContext CompletableDeferred<HexReceiveResult>(
+                    HexReceiveResult.Rejected("Přenos již probíhá")
+                )
+            }
+            loadJob?.cancel()
+            file = LoadedFile(sourceName, firmware)
+            val config = settings
+            if (!hasEmitter) {
+                val msg = "Tento telefon nemá IR vysílač."
+                status = Status.Error(msg)
+                return@withContext CompletableDeferred<HexReceiveResult>(
+                    HexReceiveResult.Rejected(msg)
+                )
+            }
+            if (config.startSymbolValue == null) {
+                val msg = "Neplatný START symbol"
+                status = Status.Error(msg)
+                return@withContext CompletableDeferred<HexReceiveResult>(
+                    HexReceiveResult.Rejected(msg)
+                )
+            }
+            launchSend(firmware, config)
+        }
+        return deferred.await()
+    }
+
+    private fun launchSend(firmware: Firmware, config: Settings): CompletableDeferred<HexReceiveResult> {
+        val result = CompletableDeferred<HexReceiveResult>()
+        status = Status.Launching
+        job = viewModelScope.launch(mainDispatcher) {
             try {
-                for (round in 1..config.rounds) {
-                    for ((i, message) in messages.withIndex()) {
-                        withContext(Dispatchers.IO) {
-                            ensureActive()
-                            val start = SystemClock.elapsedRealtime()
-                            manager.transmit(config.carrierHz, message.pattern)
-                            // Některá zařízení se z transmit() vrátí dřív, než dovysílají,
-                            // proto se čeká podle délky zprávy; pak mezera na zápis stránky.
-                            val airMs = (message.durationUs + 999) / 1000
-                            delay((start + airMs - SystemClock.elapsedRealtime()).coerceAtLeast(0))
-                            delay(config.gapMs.toLong())
-                        }
-                        status = Status.Sending(Progress(round, config.rounds, i + 1, messages.size))
-                    }
+                irHexSender.send(firmware, config) { newStatus ->
+                    status = newStatus
                 }
-                status = Status.Done
+                result.complete(HexReceiveResult.Sent)
             } catch (e: CancellationException) {
                 status = Status.Cancelled
+                result.complete(HexReceiveResult.Cancelled)
                 throw e
             } catch (e: Exception) {
-                status = Status.Error(e.message ?: e.toString())
+                val msg = e.message ?: e.toString()
+                status = Status.Error(msg)
+                result.complete(HexReceiveResult.Rejected(msg))
             }
         }
+        return result
     }
 
     fun cancel() {
         job?.cancel()
     }
 
-    private companion object {
-        const val MAX_FILE_CHARS = 256 * 1024
+    override fun onCleared() {
+        socketServer.close()
     }
 }

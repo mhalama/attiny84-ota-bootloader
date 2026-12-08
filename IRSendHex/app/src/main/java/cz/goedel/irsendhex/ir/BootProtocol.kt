@@ -8,7 +8,7 @@ class Message(
     val durationUs: Int,
 )
 
-/** Kódování zpráv pro bootloader v attiny/bootloader.S. */
+/** Kódování zpráv pro bootloader v attiny/bootloader/bootloader.S. */
 object BootProtocol {
     /** Nominální délka bitu (2000 b/s). */
     const val BIT_US = 500
@@ -17,6 +17,19 @@ object BootProtocol {
     const val PAGE_SIZE = 64
     const val BOOTLOADER_START = 0x1D00
     const val DEFAULT_START_SYMBOL = 0x4655
+    val PREDEFINED_START_SYMBOLS = listOf(
+        "4655", "1177", "1C97", "28BB", "345B", "44EB", "519B", "5CAC", "68C7",
+    )
+
+    /** Kolikrát se před programem pošle zavaděč. */
+    const val LAUNCH_REPEATS = 3
+    /** Čekání po zavaděči: bootloader po startu asi 3,75 s bliká a teprve pak přijímá. */
+    const val LAUNCH_WAIT_MS = 4500
+    /** Preambule, START symbol a 4 bajty zavaděče. */
+    const val LAUNCH_BITS = 36 + 16 + 4 * 12
+
+    /** Bajty zavaděče, poslední je CRC. Musí odpovídat launch_words v bootloader.S. */
+    private val LAUNCH_BODY = byteArrayOf(0xFF.toByte(), 0xB0.toByte(), 0x07, 0x53)
 
     private const val FIRST_MESSAGE_FLAG = 0x80
     private const val PREAMBLE_PAIRS = 18
@@ -85,14 +98,23 @@ object BootProtocol {
     }
 
     /**
+     * Zavaděč: zpráva, po které běžící aplikace spustí bootloader. Už běžící
+     * bootloader ji zahodí, takže ji lze poslat vždy.
+     */
+    fun launch(startSymbol: Int, bitUs: Int = BIT_US): Message =
+        message(bits(LAUNCH_BODY, startSymbol), bitUs)
+
+    private fun message(bits: BooleanArray, bitUs: Int) =
+        Message(pattern(bits, bitUs), bits.size * bitUs)
+
+    /**
      * Zprávy jednoho kola v pořadí vysílání. Stránka na adrese 0 jde poslední:
      * dokud není zapsaná, vede na čipu bez aplikace reset zpět do bootloaderu.
      */
     fun round(firmware: Firmware, startSymbol: Int, bitUs: Int = BIT_US): List<Message> {
         val ordered = firmware.pages.sortedBy { if (it.address == 0) Int.MAX_VALUE else it.address }
         return ordered.mapIndexed { i, page ->
-            val bits = bits(body(page, ordered.size - i, i == 0), startSymbol)
-            Message(pattern(bits, bitUs), bits.size * bitUs)
+            message(bits(body(page, ordered.size - i, i == 0), startSymbol), bitUs)
         }
     }
 }
