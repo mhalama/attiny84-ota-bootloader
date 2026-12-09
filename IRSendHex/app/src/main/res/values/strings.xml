@@ -40,4 +40,16 @@
     <string name="program_size">%1$d B</string>
     <string name="close">Zavřít</string>
     <string name="database_error">Chyba databáze: %1$s</string>
+    <string name="notification_channel_name">IR přenos a TCP server</string>
+    <string name="notification_channel_description">Udržuje TCP server a nahrávání firmwaru přes IR aktivní i při vypnutém displeji.</string>
+    <string name="notification_title_listening">IRSendHex – TCP server běží</string>
+    <string name="notification_text_listening">Naslouchá na %1$s</string>
+    <string name="notification_title_starting">IRSendHex – spouštění…</string>
+    <string name="notification_text_starting">Příprava služby na pozadí</string>
+    <string name="notification_title_launching">Spouštění bootloaderu…</string>
+    <string name="notification_title_sending">Nahrávání přes IR (%1$d %%)</string>
+    <string name="notification_text_sending">Kolo %1$d/%2$d, stránka %3$d/%4$d</string>
+    <string name="notification_text_sending_with_file">%1$s – kolo %2$d/%3$d, stránka %4$d/%5$d</string>
+    <string name="notification_action_cancel_send">Zastavit přenos</string>
+    <string name="notification_action_stop_service">Ukončit službu</string>
 </resources>

@@ -5,10 +5,14 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import cz.goedel.irsendhex.ir.IntelHex
 
+fun interface HexFileLoader {
+    fun read(uri: Uri): LoadedFile
+}
+
 class HexFileReader(
     private val contentResolver: ContentResolver,
-) {
-    fun read(uri: Uri): LoadedFile {
+) : HexFileLoader {
+    override fun read(uri: Uri): LoadedFile {
         val name = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { if (it.moveToFirst()) it.getString(0) else null }
             ?: uri.lastPathSegment.orEmpty()

@@ -1,11 +1,15 @@
 package cz.goedel.irsendhex
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
@@ -73,14 +77,31 @@ import org.koin.androidx.viewmodel.ext.android.viewModel
 class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModel()
 
+    private val notificationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) {
+                viewModel.onNotificationPermissionGranted()
+            }
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        requestNotificationPermissionIfNeeded()
         enableEdgeToEdge()
         setContent {
             IRSendHexTheme {
                 Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
                     MainScreen(viewModel, Modifier.padding(innerPadding))
                 }
+            }
+        }
+    }
+
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val permission = Manifest.permission.POST_NOTIFICATIONS
+            if (ContextCompat.checkSelfPermission(this, permission) != PackageManager.PERMISSION_GRANTED) {
+                notificationPermissionLauncher.launch(permission)
             }
         }
     }
@@ -92,7 +113,12 @@ private fun MainScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
         if (uri != null) vm.open(uri)
     }
     val socketState by vm.socketState.collectAsState()
+    val settings by vm.settings.collectAsState()
+    val file by vm.file.collectAsState()
+    val status by vm.status.collectAsState()
+    val databaseError by vm.databaseError.collectAsState()
     val programs by vm.programs.collectAsState()
+    val sending = status is Status.Launching || status is Status.Sending
     var showPrograms by rememberSaveable { mutableStateOf(false) }
     if (showPrograms) {
         ProgramDialog(
@@ -105,8 +131,8 @@ private fun MainScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
         )
     }
     val view = LocalView.current
-    DisposableEffect(vm.sending) {
-        view.keepScreenOn = vm.sending
+    DisposableEffect(sending) {
+        view.keepScreenOn = sending
         onDispose { view.keepScreenOn = false }
     }
 
@@ -115,11 +141,11 @@ private fun MainScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
             .fillMaxSize()
             .imePadding(),
     ) {
-        AnimatedVisibility(visible = vm.status !is Status.Idle) {
+        AnimatedVisibility(visible = status !is Status.Idle) {
             FlashingProgressCard(
-                status = vm.status,
-                fileName = vm.file?.let { file ->
-                    file.appInfo?.let { "${it.name} ${it.version}" } ?: file.name
+                status = status,
+                fileName = file?.let { loaded ->
+                    loaded.appInfo?.let { "${it.name} ${it.version}" } ?: loaded.name
                 },
                 onCancel = vm::cancel,
                 modifier = Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 4.dp),
@@ -142,7 +168,7 @@ private fun MainScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
                 state = socketState,
                 portText = vm.socketPortText,
                 portValid = vm.validSocketPort != null,
-                sending = vm.sending,
+                sending = sending,
                 onPortChange = vm::updateSocketPort,
                 onToggle = { enabled ->
                     if (enabled) vm.startSocketServer() else vm.stopSocketServer()
@@ -152,32 +178,32 @@ private fun MainScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
             OutlinedButton(
                 // HEX soubory nemají ustálený MIME typ, proto se nefiltruje
                 onClick = { picker.launch(arrayOf("*/*")) },
-                enabled = !vm.sending,
+                enabled = !sending,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(stringResource(R.string.open_file)) }
 
             OutlinedButton(
                 onClick = { showPrograms = true },
-                enabled = !vm.sending,
+                enabled = !sending,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(stringResource(R.string.programs_button, programs.size)) }
 
-            vm.databaseError?.let {
+            databaseError?.let {
                 Text(stringResource(R.string.database_error, it), color = MaterialTheme.colorScheme.error)
             }
 
-            vm.file?.let { FileInfo(it, vm.settings) }
+            file?.let { FileInfo(it, settings) }
 
-            SettingsForm(vm.settings, enabled = !vm.sending, onChange = vm::update)
+            SettingsForm(settings, enabled = !sending, onChange = vm::update)
 
-            if (vm.sending) {
+            if (sending) {
                 OutlinedButton(onClick = vm::cancel, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.cancel))
                 }
             } else {
                 Button(
                     onClick = vm::send,
-                    enabled = vm.hasEmitter && vm.file != null && vm.settings.startSymbolValue != null,
+                    enabled = vm.hasEmitter && file != null && settings.startSymbolValue != null,
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text(stringResource(R.string.send)) }
             }

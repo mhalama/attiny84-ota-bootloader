@@ -9,21 +9,15 @@ import androidx.lifecycle.viewModelScope
 import cz.goedel.irsendhex.ir.AppInfo
 import cz.goedel.irsendhex.ir.BootProtocol
 import cz.goedel.irsendhex.ir.Firmware
-import cz.goedel.irsendhex.ir.IrHexSender
-import cz.goedel.irsendhex.socket.HexReceiveResult
+import cz.goedel.irsendhex.service.IrSessionController
 import cz.goedel.irsendhex.socket.HexSocketServer
 import cz.goedel.irsendhex.socket.SocketServerState
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 
 data class Settings(
     val carrierHz: Int = 38_000,
@@ -57,188 +51,77 @@ sealed interface Status {
 }
 
 class MainViewModel(
-    private val settingsRepository: SettingsRepository,
-    private val fileReader: HexFileReader,
-    private val irHexSender: IrHexSender,
-    private val socketServer: HexSocketServer,
-    private val programRepository: ProgramRepository,
-    private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val sessionController: IrSessionController,
+    programRepository: ProgramRepository,
 ) : ViewModel() {
-    private var job: Job? = null
-    private var loadJob: Job? = null
+    private val programsError = MutableStateFlow<String?>(null)
 
-    val hasEmitter: Boolean = irHexSender.hasEmitter
-    val socketState: StateFlow<SocketServerState> = socketServer.state
+    val hasEmitter: Boolean = sessionController.hasEmitter
+    val socketState: StateFlow<SocketServerState> = sessionController.socketState
+    val settings: StateFlow<Settings> = sessionController.settings
+    val file: StateFlow<LoadedFile?> = sessionController.file
+    val status: StateFlow<Status> = sessionController.status
 
-    var settings by mutableStateOf(settingsRepository.load())
-        private set
-    var socketPortText by mutableStateOf(settings.socketPort.toString())
-        private set
-    var file by mutableStateOf<LoadedFile?>(null)
-        private set
-    var status by mutableStateOf<Status>(Status.Idle)
-        private set
-    var databaseError by mutableStateOf<String?>(null)
+    val databaseError: StateFlow<String?> = combine(
+        sessionController.databaseError,
+        programsError,
+    ) { sessionErr, listErr -> sessionErr ?: listErr }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    var socketPortText by mutableStateOf(settings.value.socketPort.toString())
         private set
 
     val programs: StateFlow<List<StoredProgram>> = programRepository.programs
-        .catch { databaseError = it.message ?: it.toString() }
+        .catch { programsError.value = it.message ?: it.toString() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val sending: Boolean get() = status is Status.Launching || status is Status.Sending
     val validSocketPort: Int? get() = socketPortText.toIntOrNull()?.takeIf { it in 1..65535 }
 
     init {
-        startSocketServer()
+        sessionController.startSocketServerIfIdle(validSocketPort ?: settings.value.socketPort)
     }
 
     fun update(new: Settings) {
-        settings = new
-        settingsRepository.save(new)
+        sessionController.updateSettings(new)
     }
 
     fun updateSocketPort(raw: String) {
         val filtered = raw.filter { it.isDigit() }.take(5)
         socketPortText = filtered
         val parsed = filtered.toIntOrNull()?.takeIf { it in 1..65535 } ?: return
-        if (parsed != settings.socketPort) {
-            update(settings.copy(socketPort = parsed))
+        val current = settings.value
+        if (parsed != current.socketPort) {
+            update(current.copy(socketPort = parsed))
         }
     }
 
     fun startSocketServer() {
-        val port = validSocketPort ?: settings.socketPort
-        viewModelScope.launch(mainDispatcher) {
-            socketServer.start(
-                scope = viewModelScope,
-                port = port,
-                onHexReceived = ::handleSocketHex,
-            )
-        }
+        val port = validSocketPort ?: settings.value.socketPort
+        sessionController.startSocketServer(port)
     }
 
     fun stopSocketServer() {
-        viewModelScope.launch(mainDispatcher) {
-            socketServer.stop()
-        }
+        sessionController.stopSocketServer()
     }
 
     fun open(uri: Uri) {
-        if (sending) return
-        loadJob?.cancel()
-        file = null
-        status = Status.Idle
-        loadJob = viewModelScope.launch(mainDispatcher) {
-            try {
-                val loaded = withContext(ioDispatcher) { fileReader.read(uri) }
-                file = loaded
-                store(loaded)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                status = Status.Error(e.message ?: e.toString())
-            }
-        }
+        sessionController.open(uri)
     }
 
     /** Připraví program z databáze k odeslání, stejně jako otevřený soubor. */
     fun select(id: Long) {
-        if (sending) return
-        loadJob?.cancel()
-        file = null
-        status = Status.Idle
-        databaseError = null
-        loadJob = viewModelScope.launch(mainDispatcher) {
-            try {
-                file = programRepository.load(id) ?: error("Program už v databázi není")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                status = Status.Error(e.message ?: e.toString())
-            }
-        }
-    }
-
-    /** Ukládá se nezávisle na odesílání; chyba databáze mu nesmí bránit. */
-    private fun store(loaded: LoadedFile) {
-        databaseError = null
-        viewModelScope.launch(mainDispatcher) {
-            try {
-                programRepository.save(loaded)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                databaseError = e.message ?: e.toString()
-            }
-        }
+        sessionController.select(id)
     }
 
     fun send() {
-        val firmware = file?.firmware ?: return
-        val config = settings
-        if (!hasEmitter || config.startSymbolValue == null || job?.isActive == true) return
-        launchSend(firmware, config)
-    }
-
-    private suspend fun handleSocketHex(sourceName: String, firmware: Firmware): HexReceiveResult {
-        val deferred = withContext(mainDispatcher) {
-            if (job?.isActive == true) {
-                return@withContext CompletableDeferred<HexReceiveResult>(
-                    HexReceiveResult.Rejected("Přenos již probíhá")
-                )
-            }
-            loadJob?.cancel()
-            val loaded = LoadedFile(sourceName, firmware)
-            file = loaded
-            store(loaded)
-            val config = settings
-            if (!hasEmitter) {
-                val msg = "Tento telefon nemá IR vysílač."
-                status = Status.Error(msg)
-                return@withContext CompletableDeferred<HexReceiveResult>(
-                    HexReceiveResult.Rejected(msg)
-                )
-            }
-            if (config.startSymbolValue == null) {
-                val msg = "Neplatný START symbol"
-                status = Status.Error(msg)
-                return@withContext CompletableDeferred<HexReceiveResult>(
-                    HexReceiveResult.Rejected(msg)
-                )
-            }
-            launchSend(firmware, config)
-        }
-        return deferred.await()
-    }
-
-    private fun launchSend(firmware: Firmware, config: Settings): CompletableDeferred<HexReceiveResult> {
-        val result = CompletableDeferred<HexReceiveResult>()
-        status = Status.Launching
-        job = viewModelScope.launch(mainDispatcher) {
-            try {
-                irHexSender.send(firmware, config) { newStatus ->
-                    status = newStatus
-                }
-                result.complete(HexReceiveResult.Sent)
-            } catch (e: CancellationException) {
-                status = Status.Cancelled
-                result.complete(HexReceiveResult.Cancelled)
-                throw e
-            } catch (e: Exception) {
-                val msg = e.message ?: e.toString()
-                status = Status.Error(msg)
-                result.complete(HexReceiveResult.Rejected(msg))
-            }
-        }
-        return result
+        sessionController.send()
     }
 
     fun cancel() {
-        job?.cancel()
+        sessionController.cancelSend()
     }
 
-    override fun onCleared() {
-        socketServer.close()
+    fun onNotificationPermissionGranted() {
+        sessionController.requestNotificationRefresh()
     }
 }
