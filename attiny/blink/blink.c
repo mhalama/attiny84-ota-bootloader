@@ -39,6 +39,6 @@ int main(void)
 
     for (;;) {
         PORTB ^= _BV(PB1);      /* překlopí LED */
-        _delay_ms(50);
+        _delay_ms(30);
     }
 }

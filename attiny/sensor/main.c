@@ -37,6 +37,24 @@
 #define DHT_SETTLE_MS  1500         /* DHT22 needs ~1 s after power-up */
 #define IR_LISTEN_MS   400          /* covers the 3 repeated launch messages */
 
+/* Popis programu pro IRSendHex: ve flash obrazu se hledá značka "APPINFO1",
+ * za ní následuje jméno a verze, obojí ASCII doplněné nulami (a jimi i
+ * ukončené). Číslice ve značce je verze tohoto formátu. */
+struct app_info {
+    char magic[8];              /* bez ukončovací nuly */
+    char name[16];              /* nejvýše 15 znaků */
+    char version[8];            /* nejvýše 7 znaků */
+};
+
+/* Bez "static" a "used": program strukturu nečte, takže by ji vypustil
+ * překladač i linker (--gc-sections). Linker ji drží přepínač
+ * -Wl,--undefined=app_info v Makefile, proto musí mít globální symbol. */
+const struct app_info app_info PROGMEM __attribute__((used)) = {
+    .magic = "APPINFO1",
+    .name = "RF433Sensor",
+    .version = "1.0",
+};
+
 /* !!! replace with your own random key (same on the receiver) */
 static const uint32_t key[4] PROGMEM = {
     0x03020100UL, 0x0b0a0908UL, 0x13121110UL, 0x1b1a1918UL

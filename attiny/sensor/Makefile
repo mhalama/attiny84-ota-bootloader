@@ -23,7 +23,7 @@ IR_PORT = 5555
 all: sensor.hex
 
 sensor.elf: $(SRC) $(wildcard *.h) ../bootloader/bootloader_api.h Makefile
-	avr-gcc $(CFLAGS) -DSPECK_NO_DECRYPT -Wl,--gc-sections -o $@ $(SRC)
+	avr-gcc $(CFLAGS) -DSPECK_NO_DECRYPT -Wl,--gc-sections -Wl,--undefined=app_info -o $@ $(SRC)
 	avr-size $@
 
 # sensor.hex je urceny pro nahrani pres IR

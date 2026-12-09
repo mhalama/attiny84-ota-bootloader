@@ -2,7 +2,8 @@ MCU     = attiny84
 # kod zarizeni (16 bitu), stejny se zadava ve vysilaci: make START_SYMBOL=0x28BB
 # doporucene hodnoty viz README.md
 # 4655 1177 1C97 28BB 345B 44EB 519B 5CAC 68C7
-START_SYMBOL = 0x1C97
+# START_SYMBOL = 0x1C97 # Starsi delsi
+START_SYMBOL = 0x4655 # Nova delsi
 
 ASFLAGS = -mmcu=$(MCU) -nostartfiles -nostdlib -DSTART_SYMBOL=$(START_SYMBOL)
 
