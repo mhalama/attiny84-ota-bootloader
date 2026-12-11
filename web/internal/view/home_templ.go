@@ -127,7 +127,7 @@ func Home() templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "\" fill=\"none\" stroke=\"#E39314\" stroke-width=\"3\"></path></g></svg><figcaption class=\"mt-6 text-gray-400 leading-relaxed\">Takhle vypadá začátek zprávy. Šedá část pomáhá čipu chytit rytm, oranžová je <span class=\"text-brand-500 font-bold\">START symbol 0x4655</span>, podle kterého pozná, že zpráva je pro něj. Jeden bit trvá půl milisekundy.</figcaption></figure></div>")
+				templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 6, "\" fill=\"none\" stroke=\"#E39314\" stroke-width=\"3\"></path></g></svg><figcaption class=\"mt-6 text-gray-400 leading-relaxed\">Takhle vypadá začátek zprávy. Šedá část pomáhá čipu chytit rytmus, oranžová je <span class=\"text-brand-500 font-bold\">START symbol 0x4655</span>, podle kterého pozná, že zpráva je pro něj. Jeden bit trvá půl milisekundy.</figcaption></figure></div>")
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
