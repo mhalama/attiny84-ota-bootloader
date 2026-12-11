@@ -1,0 +1,39 @@
+package view
+
+templ Start() {
+	@Layout("Jak začít", "Co potřebujete a jak nahrát první program do ATtiny84 telefonem.", "zacit") {
+		@hero("Pro vedoucí kroužku") {
+			@h1() {
+				Jak začít
+			}
+			@lead() {
+				Každý nový čip musí jednou přes programátor, aby dostal bootloader. To je práce pro vedoucího. Děti pak už nahrávají jen telefonem.
+			}
+		}
+		@section("Co budete potřebovat", "") {
+			<div class="grid md:grid-cols-3 gap-8">
+				@card("Destičku") {
+					ATtiny84, IR přijímač na PB2, LED na PB1 a napájení. Zapojení je u <a href="/projekty/blikani" class="text-brand-600 font-bold underline">blikání</a>.
+				}
+				@card("Programátor") {
+					Jakýkoli ISP programátor pro avrdude. Projekt má vlastní z Raspberry Pi Pico 2 W, <a href="/programator" class="text-brand-600 font-bold underline">zapojení a postup</a>.
+				}
+				@card("Telefon s IR vysílačem") {
+					Android 7 nebo novější. Vestavěný IR vysílač spousta telefonů nemá, ověřte to dřív, než se na ně budete spoléhat.
+				}
+			</div>
+		}
+		@section("Postup", "") {
+			<ol class="list-decimal pl-6 space-y-4 text-lg text-gray-700 max-w-3xl marker:font-black marker:text-brand-600">
+				<li>Nastavte pojistky a přes ISP nahrajte blikání spolu s bootloaderem. Postup je na stránce <a href="/programator" class="text-brand-600 font-bold underline">První nahrání</a>.</li>
+				<li>Do telefonu nainstalujte aplikaci <a href="/aplikace" class="text-brand-600 font-bold underline">IRSendHex</a> a nastavte v ní stejný START symbol.</li>
+				<li>Změňte v programu číslo, přeložte ho a pošlete do telefonu příkazem make send.</li>
+				<li>Namiřte telefon na přijímač a počkejte, až LED začne blikat po novém.</li>
+			</ol>
+		}
+		@section("Když je destiček víc", "Čip neověřuje, kdo mu program posílá, a infračervené světlo se v místnosti odráží. Dejte proto každé destičce vlastní START symbol a napište ho na ni.") {
+			@code("0x4655  0x1177  0x1C97  0x28BB  0x345B  0x44EB  0x519B  0x5CAC  0x68C7")
+			<p class="text-gray-600 mt-4 max-w-3xl">Těchto devět hodnot se od sebe dost liší. Pro větší skupinu musíte vymyslet další, pravidla jsou v README bootloaderu.</p>
+		}
+	}
+}

@@ -1,0 +1,51 @@
+package view
+
+templ App() {
+	@Layout("Aplikace IRSendHex", "Aplikace pro Android, která IR vysílačem telefonu nahraje Intel HEX do ATtiny84. Umí přijmout soubor po síti.", "aplikace") {
+		@hero("Android 7 a novější") {
+			@h1() {
+				Aplikace <span class="text-brand-600">IRSendHex</span>
+			}
+			@lead() {
+				Vezme přeložený program (soubor HEX), vzbudí bootloader a po kouskách mu ho odvysílá. Funguje jen na telefonu s vestavěným IR vysílačem.
+			}
+		}
+		<div id="nahravani" class="scroll-mt-20">
+			@section("Jak dostat program do telefonu", "") {
+				<div x-data="{ way: 'phone' }">
+					<div class="inline-flex gap-2 bg-white p-2 rounded-2xl border border-gray-200 mb-8">
+						<button type="button" @click="way = 'phone'" :aria-pressed="way === 'phone'" :class="way === 'phone' ? 'bg-brand-950 text-white' : 'text-brand-950'" class="px-5 py-3 rounded-xl font-black">Ze souboru</button>
+						<button type="button" @click="way = 'net'" :aria-pressed="way === 'net'" :class="way === 'net' ? 'bg-brand-950 text-white' : 'text-brand-950'" class="px-5 py-3 rounded-xl font-black">Z počítače po síti</button>
+					</div>
+					<ol class="space-y-4 list-decimal pl-6 text-lg text-gray-700 marker:font-black marker:text-brand-600" x-show="way === 'phone'">
+						<li>Vyberte HEX soubor. Aplikace ukáže velikost, počet stránek a odhad doby vysílání.</li>
+						<li>Zkontrolujte START symbol, musí být stejný jako v bootloaderu.</li>
+						<li>Namiřte telefon na IR přijímač a stiskněte Odeslat.</li>
+						<li>Čip nic neodpovídá, takže se podívejte na destičku, jestli dělá, co má.</li>
+					</ol>
+					<div x-show="way === 'net'" x-cloak class="space-y-6">
+						<p class="text-lg text-gray-700 max-w-3xl">Aplikace poslouchá na TCP portu, výchozí je 5555. Adresu ukazuje na obrazovce. Po překladu stačí jeden příkaz a odpovědi se vracejí do terminálu.</p>
+						@code("$ nc <adresa-telefonu> 5555 < sensor.hex\nOK: Přijato <počet> B (<počet> stránek), odesílám přes IR...\nOK: Odesláno přes IR")
+						<p class="text-gray-600 max-w-3xl">Server neověřuje, kdo se připojuje. Spouštějte ho jen v síti, které věříte.</p>
+					</div>
+				</div>
+			}
+		</div>
+		@section("Co ještě umí", "") {
+			<div class="grid md:grid-cols-3 gap-8">
+				@card("Běží i se zhasnutým displejem") {
+					Průběh přenosu ukazuje oznámení a dá se z něj i zastavit.
+				}
+				@card("Pamatuje si programy") {
+					Program, který v sobě nese jméno a verzi, si uloží. Příště ho vyberete ze seznamu.
+				}
+				@card("Dá se doladit") {
+					Nastavit se dá nosná frekvence, počet kol, mezera mezi zprávami a délka bitu. Když přenos nezačne, zkuste 480 nebo 520 µs místo 500.
+				}
+			</div>
+		}
+		@section("Popis programu ve firmwaru", "Aby si ho aplikace zapamatovala, přidejte do programu tuhle strukturu se svým jménem a verzí.") {
+			@code("const struct app_info app_info PROGMEM __attribute__((used)) = {\n    .magic   = \"APPINFO1\",\n    .name    = \"RF433Sensor\",   /* nejvýše 15 znaků */\n    .version = \"1.0\",           /* nejvýše 7 znaků */\n};")
+		}
+	}
+}

@@ -1,0 +1,90 @@
+package view
+
+import "fmt"
+
+// Spoje mezi Pico 2 W a ATtiny84 (viz picoavrprg/isp_pico.c).
+type wire struct{ Signal, Pico, PicoPin, Tiny, TinyPin, Color string }
+
+var wires = []wire{
+	{"napájení", "3V3(OUT)", "36", "VCC", "1", "#DC2626"},
+	{"zem", "GND", "38", "GND", "14", "#0F172A"},
+	{"MOSI", "GP19", "25", "PA6", "7", "#C27803"},
+	{"MISO", "GP16", "21", "PA5", "8", "#0284C7"},
+	{"SCK", "GP18", "24", "PA4", "9", "#16A34A"},
+	{"RESET", "GP17", "22", "PB3", "4", "#7C3AED"},
+}
+
+func wireRows() [][]string {
+	rows := [][]string{{"Signál", "Pico 2 W", "ATtiny84 (DIP14)"}}
+	for _, w := range wires {
+		rows = append(rows, []string{w.Signal, w.Pico + ", nožička " + w.PicoPin, w.Tiny + ", nožička " + w.TinyPin})
+	}
+	return rows
+}
+
+templ wiring() {
+	<div class="bg-white rounded-[2rem] border border-gray-100 shadow-sm p-4 md:p-8 mb-8">
+		<svg viewBox="0 0 640 340" class="w-full h-auto" role="img" aria-label="Schéma šesti vodičů mezi Pico 2 W a ATtiny84, stejné údaje jsou v tabulce pod ním">
+			<rect x="0" y="0" width="170" height="340" rx="18" fill="#0F172A"></rect>
+			<rect x="470" y="0" width="170" height="340" rx="18" fill="#0F172A"></rect>
+			<text x="85" y="30" text-anchor="middle" font-size="18" font-weight="800" fill="#FFFFFF">Pico 2 W</text>
+			<text x="555" y="30" text-anchor="middle" font-size="18" font-weight="800" fill="#FFFFFF">ATtiny84</text>
+			for i, w := range wires {
+				<g transform={ fmt.Sprintf("translate(0 %d)", 75+i*48) }>
+					<line x1="170" x2="470" y1="0" y2="0" stroke={ w.Color } stroke-width="4"></line>
+					<circle cx="170" cy="0" r="6" fill="#E39314"></circle>
+					<circle cx="470" cy="0" r="6" fill="#E39314"></circle>
+					<text x="154" y="6" text-anchor="end" font-size="17" fill="#FFFFFF">{ w.Pico } ({ w.PicoPin })</text>
+					<text x="486" y="6" font-size="17" fill="#FFFFFF">({ w.TinyPin }) { w.Tiny }</text>
+					<text x="320" y="-9" text-anchor="middle" font-size="15" font-weight="700" fill="#1E293B">{ w.Signal }</text>
+				</g>
+			}
+		</svg>
+	</div>
+}
+
+templ Programmer() {
+	@Layout("První nahrání bootloaderu", "Jak z Raspberry Pi Pico 2 W udělat síťový ISP programátor, zapojit ho k ATtiny84 a nahrát bootloader.", "programator") {
+		@hero("Jednou pro každý nový čip") {
+			@h1() {
+				První nahrání <span class="text-brand-600">bootloaderu</span>
+			}
+			@lead() {
+				Prázdný čip ještě telefonu nerozumí, první program do něj musí po drátech. Poslouží k tomu Raspberry Pi Pico 2 W s firmwarem picoavrprg. Počítač s ním mluví přes Wi-Fi, takže k němu žádný programátorský kabel nevede.
+			}
+		}
+		@section("Zapojení Pico k ATtiny84", "Čísla v závorkách jsou fyzické nožičky. U obou součástek se počítají od značky u prvního pinu.") {
+			@wiring()
+			@table(wireRows())
+			<div class="mt-8 rounded-2xl bg-red-100 text-red-900 px-6 py-5 max-w-3xl">
+				<p class="font-bold">Čip napájejte jen z 3V3 na Picu.</p>
+				<p>Piny Pica nesnesou 5 V. Dokud je Pico připojené, nepřidávejte k destičce další zdroj.</p>
+			</div>
+		}
+		@section("Připravte Pico", "Tohle se dělá jen jednou. Potřebujete Pico SDK (výchozí cesta ~/pico/pico-sdk), arm-none-eabi-gcc, cmake a picotool.") {
+			@code("cd picoavrprg\ncp wifi.cmake.example wifi.cmake    # doplňte název sítě a heslo\nmake                                # vznikne build/picoavrprg.uf2\nmake flash                          # poprvé připojte Pico s drženým BOOTSEL")
+			<p class="text-gray-600 mt-4 max-w-3xl">Pico se připojí jen k síti 2,4 GHz se zabezpečením WPA2. Heslo je uložené přímo ve firmwaru, soubor .uf2 proto nikomu nedávejte.</p>
+		}
+		@section("Zjistěte jeho adresu", "Pico ji každých pár vteřin vypisuje na USB sériový port.") {
+			@code("minicom -D /dev/ttyACM0 -b 115200")
+			<p class="text-gray-600 mt-4 max-w-3xl">Rychlost 1200 baudů nepoužívejte, ta Pico restartuje do režimu BOOTSEL.</p>
+		}
+		@section("Nahrajte bootloader", "Na počítači potřebujete avr-gcc, avrdude a srec_cat (balíček srecord). Místo 192.168.1.50 napište adresu svého Pica a místo 0x1C97 START symbol téhle destičky.") {
+			@code("# test spojení, avrdude má poznat ATtiny84\navrdude -c stk500v1 -p t84 -P net:192.168.1.50:4242\n\ncd attiny/bootloader\nmake fuses PICO_IP=192.168.1.50\n\ncd ../blink\nmake flash PICO_IP=192.168.1.50 START_SYMBOL=0x1C97")
+			<p class="text-gray-600 mt-4 max-w-3xl">Poslední příkaz nahraje blikání i s bootloaderem najednou. Když LED začne blikat, můžete čip odpojit a další verze posílat <a href="/aplikace" class="text-brand-600 font-bold underline">telefonem</a>.</p>
+		}
+		@section("Když to nejde", "") {
+			<div class="grid md:grid-cols-3 gap-8">
+				@card("avrdude se nepřipojí") {
+					Zkontrolujte adresu a jestli je počítač ve stejné síti. Programátor obslouží jen jednoho klienta a po 30 vteřinách nečinnosti ho odpojí.
+				}
+				@card("Čip neodpovídá") {
+					Když se LED na Picu během pokusu rozsvítí, síť funguje a chyba bude spíš v drátech. Nejčastěji stojí za to přeměřit MOSI, MISO a napájení.
+				}
+				@card("Kdo má k programátoru přístup") {
+					Kdokoli v síti. Server nic neověřuje, zapínejte ho jen v síti, které věříte, a po práci ho odpojte.
+				}
+			</div>
+		}
+	}
+}

@@ -1,0 +1,166 @@
+package view
+
+// Design převzatý z halama.eu: barvy brand, bílý hero se zaoblením dole,
+// tmavá patička se zaoblením nahoře.
+templ Layout(title, description, active string) {
+	<!DOCTYPE html>
+	<html lang="cs" class="scroll-smooth">
+		<head>
+			<meta charset="UTF-8"/>
+			<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+			<meta name="description" content={ description }/>
+			<title>{ title } | Blikni</title>
+			<link rel="icon" href="/static/logo.svg" type="image/svg+xml"/>
+			<script src="https://cdn.tailwindcss.com"></script>
+			<script>
+				tailwind.config = {
+					theme: { extend: { colors: { brand: {
+						950: '#0F172A', 900: '#1E293B', 600: '#C27803', 500: '#E39314', 50: '#FAF8F5',
+					} } } }
+				}
+			</script>
+			<style>
+				[x-cloak] { display: none !important; }
+				::-webkit-scrollbar { width: 8px; height: 8px; }
+				::-webkit-scrollbar-track { background: #FAF8F5; }
+				::-webkit-scrollbar-thumb { background: #1E293B; border-radius: 4px; }
+				::-webkit-scrollbar-thumb:hover { background: #C27803; }
+				:focus-visible { outline: 3px solid #E39314; outline-offset: 2px; }
+				@media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
+			</style>
+			<script defer src="/static/js/htmx.min.js"></script>
+			<script defer src="/static/js/alpine.min.js"></script>
+		</head>
+		<body class="font-sans text-gray-900 bg-brand-50 antialiased selection:bg-brand-600 selection:text-white">
+			@nav(active)
+			<main>
+				{ children... }
+			</main>
+			@footer()
+		</body>
+	</html>
+}
+
+templ nav(active string) {
+	<nav class="bg-brand-50/95 backdrop-blur-md fixed w-full z-50 border-b border-gray-100" x-data="{ open: false }">
+		<div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+			<div class="flex justify-between h-20 items-center gap-4">
+				<a href="/" class="text-2xl font-black text-brand-950 tracking-tight flex items-center gap-2">
+					<img class="w-14 h-14" src="/static/logo.svg" alt="" width="56" height="56"/>
+					<span>Blikni</span>
+				</a>
+				<div class="hidden md:flex space-x-4 lg:space-x-8 whitespace-nowrap text-sm lg:text-base">
+					for _, it := range navItems {
+						<a href={ templ.SafeURL(it.Href) } class={ navClass(it.Key == active) }>{ it.Label }</a>
+					}
+				</div>
+				<a href="/jak-zacit" class="hidden md:inline-block whitespace-nowrap bg-brand-950 text-white px-6 py-3 rounded-xl font-black hover:bg-brand-600 transition shadow-lg shadow-brand-950/20 text-sm">
+					Jak začít
+				</a>
+				<button type="button" class="md:hidden font-black text-brand-950 px-3 py-2 rounded-xl border border-gray-200" @click="open = !open" :aria-expanded="open">
+					Menu
+				</button>
+			</div>
+			<div class="md:hidden flex flex-col items-start gap-4 pb-5" x-show="open" x-cloak>
+				for _, it := range navItems {
+					<a href={ templ.SafeURL(it.Href) } class={ navClass(it.Key == active) }>{ it.Label }</a>
+				}
+				<a href="/jak-zacit" class={ navClass(active == "zacit") }>Jak začít</a>
+			</div>
+		</div>
+	</nav>
+}
+
+templ hero(pill string) {
+	<section class="pt-32 pb-16 lg:pt-44 lg:pb-24 px-4 bg-white rounded-b-[3rem] shadow-sm relative overflow-hidden">
+		<svg class="absolute inset-0 w-full h-full opacity-[0.04] pointer-events-none" aria-hidden="true">
+			<pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+				<path d="M40 0H0V40" fill="none" stroke="currentColor" stroke-width="1"></path>
+			</pattern>
+			<rect width="100%" height="100%" fill="url(#grid)"></rect>
+		</svg>
+		<div class="max-w-6xl mx-auto relative">
+			<span class="inline-block py-1.5 px-4 rounded-full bg-brand-600/10 text-brand-600 font-bold text-sm mb-8 border border-brand-600/20">
+				{ pill }
+			</span>
+			{ children... }
+		</div>
+	</section>
+}
+
+templ h1() {
+	<h1 class="text-4xl md:text-6xl font-extrabold text-brand-950 tracking-tight mb-8 leading-[1.08] text-balance">
+		{ children... }
+	</h1>
+}
+
+templ lead() {
+	<p class="text-xl md:text-2xl font-medium text-gray-600 leading-relaxed max-w-3xl">
+		{ children... }
+	</p>
+}
+
+templ section(title, intro string) {
+	<section class="max-w-6xl mx-auto px-4 py-16 lg:py-20">
+		<h2 class="text-3xl md:text-4xl font-black text-brand-950 mb-4 leading-tight text-balance">{ title }</h2>
+		if intro != "" {
+			<p class="text-lg text-gray-600 font-medium leading-relaxed max-w-3xl mb-10">{ intro }</p>
+		}
+		{ children... }
+	</section>
+}
+
+templ card(title string) {
+	<div class="bg-white p-8 rounded-[2rem] border border-gray-100 shadow-sm">
+		<h3 class="text-xl font-bold text-brand-950 mb-3">{ title }</h3>
+		<div class="text-gray-600 leading-relaxed">
+			{ children... }
+		</div>
+	</div>
+}
+
+// table: první řádek je záhlaví.
+templ table(rows [][]string) {
+	<div class="overflow-x-auto rounded-[2rem] border border-gray-200 shadow-xl bg-white">
+		<table class="w-full text-left">
+			<thead>
+				<tr class="bg-brand-950 text-white">
+					for _, h := range rows[0] {
+						<th class="px-6 py-4">{ h }</th>
+					}
+				</tr>
+			</thead>
+			<tbody class="divide-y divide-gray-100">
+				for _, row := range rows[1:] {
+					<tr>
+						for i, cell := range row {
+							<td class={ "px-6 py-4 align-top", templ.KV("font-bold text-brand-950 whitespace-nowrap", i == 0), templ.KV("text-gray-600", i > 0) }>{ cell }</td>
+						}
+					</tr>
+				}
+			</tbody>
+		</table>
+	</div>
+}
+
+templ code(text string) {
+	<pre class="bg-brand-950 text-gray-100 rounded-2xl p-6 overflow-x-auto text-sm leading-relaxed"><code>{ text }</code></pre>
+}
+
+templ footer() {
+	<footer class="bg-brand-950 text-white pt-20 pb-12 rounded-t-[4rem] relative overflow-hidden">
+		<div class="max-w-6xl mx-auto px-4">
+			<h2 class="text-3xl md:text-4xl font-black mb-6">O projektu Blikni</h2>
+			<p class="text-lg text-gray-400 leading-relaxed max-w-2xl mb-12">
+				Malé programy pro ATtiny84, hlavně pro kroužky techniky. Nic tu neprodáváme.
+			</p>
+			<div class="border-t border-white/10 pt-8 flex flex-col sm:flex-row gap-4 justify-between text-gray-400">
+				<span>Mgr. Martin Halama</span>
+				<span class="flex gap-6">
+					<a href="mailto:martin@halama.eu" class="hover:text-brand-500">martin&#64;halama.eu</a>
+					<a href="https://halama.eu" class="hover:text-brand-500">halama.eu</a>
+				</span>
+			</div>
+		</div>
+	</footer>
+}

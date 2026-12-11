@@ -1,0 +1,40 @@
+package view
+
+templ Blink() {
+	@Layout("Blikání: první program", "První projekt s ATtiny84: blikající LED, kterou přeprogramujete telefonem.", "projekty") {
+		@hero("První pokus") {
+			@h1() {
+				Blikání <span class="text-brand-600">jedné LED</span>
+			}
+			@lead() {
+				Nejkratší program, na kterém poznáte, že všechno funguje. Čip rozsvěcí a zhasíná LED a přitom poslouchá, jestli mu telefon neposílá novou verzi.
+			}
+		}
+		@section("Zapojení", "ATtiny84 v pouzdře DIP14. K napájení se hodí přidat kondenzátor 100 nF těsně u čipu.") {
+			@table([][]string{
+				{"Nožička čipu", "Připojit", "K čemu"},
+				{"1 (VCC)", "+ napájení, 3 až 5 V podle přijímače", "napájení"},
+				{"14 (GND)", "zem", "napájení"},
+				{"3 (PB1)", "LED přes rezistor, třeba 330 Ω, na zem", "to, co bliká"},
+				{"5 (PB2)", "výstup IR přijímače", "příjem nového programu"},
+			})
+		}
+		@section("Program", "Celý je v souboru attiny/blink/blink.c. Hlavní smyčka vypadá takhle:") {
+			@code("for (;;) {\n    PORTB ^= _BV(PB1);      /* překlopí LED */\n    _delay_ms(150);\n}")
+			<p class="text-gray-600 mt-4 max-w-3xl">Čekání vyjde o něco delší než 150 ms, protože čip mezitím vzorkuje IR přijímač.</p>
+		}
+		@section("Zkuste to změnit", "") {
+			<div class="grid md:grid-cols-2 gap-8">
+				@card("Pomalejší blikání") {
+					Přepište 150 na 1000, přeložte a pošlete znovu. LED se teď překlopí zhruba jednou za vteřinu.
+				}
+				@card("Vlastní rytmus") {
+					Zkuste nechat LED svítit dlouho a zhasnout jen krátce. Budete potřebovat dvě čekání a místo překlápění pin zvlášť zapnout a vypnout.
+				}
+			</div>
+		}
+		@section("Nahrání", "Poprvé programátorem, potom už telefonem. START symbol zadejte ten, který má vaše destička, a místo 192.168.1.50 adresu programátoru.") {
+			@code("cd attiny/bootloader\nmake fuses PICO_IP=192.168.1.50     # jednou pro nový čip\n\ncd ../blink\nmake flash PICO_IP=192.168.1.50 START_SYMBOL=0x1C97   # poprvé\nmake send                           # po každé úpravě, přes telefon")
+		}
+	}
+}

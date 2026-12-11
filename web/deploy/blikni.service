@@ -1,0 +1,17 @@
+[Unit]
+Description=Blikni - web projektu pro ATtiny
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/blikni
+Environment=LISTEN_ADDR=0.0.0.0:8092
+ExecStart=%h/blikni/blikni
+Restart=always
+RestartSec=5
+ProtectSystem=full
+PrivateTmp=true
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

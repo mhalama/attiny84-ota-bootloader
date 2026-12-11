@@ -1,0 +1,116 @@
+package view
+
+import "fmt"
+
+templ Sensor(first Packet) {
+	@Layout("Senzor pohybu a teploty", "Bateriový senzor na ATtiny84: pohyb, teplota, vlhkost a kontakt, šifra Speck64/128 a ochrana proti replay útokům.", "projekty") {
+		@hero("ATtiny84, DHT22, PIR a STX882") {
+			@h1() {
+				Senzor pohybu <span class="text-brand-600">a teploty</span>
+			}
+			@lead() {
+				Běží na baterii a většinu času spí. Vzbudí ho pohyb nebo sepnutý kontakt a asi jednou za minutu i časovač, aby změřil teplotu a vlhkost. Naměřené hodnoty posílá šifrovaně na 433 MHz.
+			}
+		}
+		@section("Zapojení", "Kromě napájení a programátoru se připojuje šest věcí.") {
+			@table([][]string{
+				{"Pin", "Připojeno", "Poznámka"},
+				{"PB0", "vysílač STX882", "data na 433 MHz, 2000 b/s"},
+				{"PB1", "LED", "svítí během vysílání"},
+				{"PB2", "IR přijímač", "nahrávání programu přes bootloader"},
+				{"PA7", "PIR", "budí při každé změně"},
+				{"PA3", "DHT22 (AM2302)", "potřebuje externí pull-up 4,7 až 10 kΩ"},
+				{"PA2", "digitální vstup", "vnitřní pull-up, například kontakt proti zemi"},
+			})
+		}
+		<div id="ukazka" class="scroll-mt-20">
+			@section("Vyzkoušejte si šifrování", "Server počítá stejnou šifru jako čip, s ukázkovým klíčem ze zdrojového kódu. Nastavte hodnoty a odešlete. Potom zkuste být útočník, který si zprávu nahrál a pouští ji znovu.") {
+				<form class="grid lg:grid-cols-3 gap-8 items-start" hx-post="/projekty/senzor/paket" hx-target="#paket">
+					<div class="bg-white rounded-[2rem] border border-gray-100 shadow-sm p-8 space-y-5" x-data="{ temp: 21.5, hum: 48, vbat: 3.0 }">
+						<label class="block font-bold text-brand-950">
+							Teplota <span x-text="temp.toFixed(1).replace('.', ',')">21,5</span> °C
+							<input type="range" name="temp" min="-20" max="40" step="0.5" x-model.number="temp" class="w-full accent-brand-600"/>
+						</label>
+						<label class="block font-bold text-brand-950">
+							Vlhkost <span x-text="hum">48</span> %
+							<input type="range" name="hum" min="0" max="100" x-model.number="hum" class="w-full accent-brand-600"/>
+						</label>
+						<label class="block font-bold text-brand-950">
+							Baterie <span x-text="vbat.toFixed(2).replace('.', ',')">3,00</span> V
+							<input type="range" name="vbat" min="2.7" max="3.3" step="0.02" x-model.number="vbat" class="w-full accent-brand-600"/>
+						</label>
+						<label class="flex items-center gap-3 font-bold text-brand-950"><input type="checkbox" name="pir" class="w-5 h-5 accent-brand-600"/> PIR vidí pohyb</label>
+						<label class="flex items-center gap-3 font-bold text-brand-950"><input type="checkbox" name="din" class="w-5 h-5 accent-brand-600"/> Digitální vstup v log. 1</label>
+						<button name="action" value="send" class="w-full bg-brand-950 text-white px-6 py-4 rounded-2xl font-black hover:bg-brand-600 transition">Odeslat zprávu</button>
+						<button name="action" value="replay" class="w-full px-6 py-4 rounded-2xl font-black text-brand-950 border-2 border-brand-950 hover:border-brand-600 hover:text-brand-600 transition">Přehrát poslední znovu</button>
+					</div>
+					<div id="paket" class="lg:col-span-2" aria-live="polite">
+						@PacketResult(first)
+					</div>
+				</form>
+			}
+		</div>
+		@section("Proč zpráva vypadá pokaždé jinak", "Každá zpráva začíná pořadovým číslem. Šestnáct bajtů se šifruje jako dva bloky zřetězené za sebou, takže jiné číslo změní celý výstup, i když je teplota pořád stejná.") {
+			<div class="grid md:grid-cols-3 gap-8">
+				@card("Šifra pro malý čip") {
+					Speck64/128 si vystačí se sčítáním, rotacemi a XOR. Po přeložení má 450 bajtů. Navrhla ji americká NSA, vedly se o ni spory a do normy ISO se nedostala.
+				}
+				@card("Čítač přežije výměnu baterie") {
+					Senzor si do EEPROM zapisuje číslo o 64 napřed, aby paměť zbytečně neopotřeboval. Po výměně baterie pokračuje od něj. Pár čísel přeskočí, ale žádné nepoužije dvakrát.
+				}
+				@card("Čtyři kopie") {
+					Senzor se nikdy nedozví, jestli zpráva dorazila. Posílá ji proto čtyřikrát se stejným číslem a brána si nechá jen první.
+				}
+			</div>
+		}
+		@section("Na co to nestačí", "Pro teploměr v obýváku je ochrana dost dobrá. Zámek dveří bych na ní nestavěl.") {
+			<div class="grid md:grid-cols-2 gap-8">
+				@card("Úpravu zprávy nemusí poznat") {
+					Špatný klíč brána pozná spolehlivě, ale ne každý úmyslný zásah do zašifrovaných dat. K tomu by musel přibýt ověřovací kód zprávy (MAC).
+				}
+				@card("Klíč a paměť brány") {
+					Ukázkový klíč nahraďte vlastním náhodným, stejným v senzoru i bráně. Pokud si brána čítače po restartu nepamatuje, jednou přijme i starou zprávu.
+				}
+			</div>
+		}
+		@section("Nahrání", "Poprvé programátorem, potom telefonem. Pojistky nastavte z adresáře senzoru, jinak čítač v EEPROM nepřežije přeprogramování. Adresu programátoru přepište v Makefile senzoru.") {
+			@code("cd attiny/sensor\nmake fuses                          # jednou pro nový čip\nmake flash START_SYMBOL=0x1C97      # poprvé, programátorem\nmake send                           # další verze přes telefon")
+		}
+		@section("Brána do domácí automatizace", "Zprávy chytá Raspberry Pi Pico W s přijímačem SRX887 na pinu GP15. Dešifruje je a posílá přes MQTT, Home Assistant si pak senzor najde sám.") {
+			@code("rfgwpico/<id>         data senzoru jako JSON\nrfgwpico/status       online / offline\nrfgwpico/heartbeat    uptime, rssi, rx, frames")
+		}
+	}
+}
+
+// PacketResult je část, kterou HTMX po odeslání vymění.
+templ PacketResult(p Packet) {
+	<div class="bg-white rounded-[2rem] border border-gray-100 shadow-xl p-6 md:p-8 space-y-8">
+		<p class={ "rounded-2xl px-5 py-4 font-bold", templ.KV("bg-green-100 text-green-900", p.Accepted), templ.KV("bg-red-100 text-red-900", !p.Accepted) }>{ p.Verdict }</p>
+		<div>
+			<h3 class="font-bold text-brand-950 mb-3">Co senzor chce říct</h3>
+			<div class="flex flex-wrap gap-2">
+				for _, f := range p.Fields {
+					<div class={ "rounded-xl px-3 py-2", f.Class }>
+						<span class="block text-xs text-gray-600">{ f.Name }</span>
+						<span class="block font-mono font-bold">{ f.Hex }</span>
+						<span class="block text-sm">{ f.Value }</span>
+					</div>
+				}
+			</div>
+		</div>
+		<div>
+			<h3 class="font-bold text-brand-950 mb-3">Co je slyšet na 433 MHz</h3>
+			<div class="bg-brand-950 text-brand-500 rounded-2xl p-5 font-mono font-bold text-lg leading-loose">
+				for _, block := range p.Cipher {
+					<div>{ block }</div>
+				}
+			</div>
+		</div>
+		<input type="hidden" name="last_counter" value={ fmt.Sprint(p.Report.Counter) }/>
+		<input type="hidden" name="last_event" value={ fmt.Sprint(p.Report.Event) }/>
+		<input type="hidden" name="last_status" value={ fmt.Sprint(p.Report.Status) }/>
+		<input type="hidden" name="last_vbat" value={ fmt.Sprint(p.Report.VBat) }/>
+		<input type="hidden" name="last_temp" value={ fmt.Sprint(p.Report.Temp) }/>
+		<input type="hidden" name="last_hum" value={ fmt.Sprint(p.Report.Hum) }/>
+	</div>
+}

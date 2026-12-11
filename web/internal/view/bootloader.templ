@@ -1,0 +1,119 @@
+package view
+
+templ Bootloader() {
+	@Layout("Bootloader pro ATtiny84", "Bootloader v assembleru pro ATtiny84, který přijímá program infračerveně s kódováním z RadioHead RH_ASK.", "bootloader") {
+		@hero("742 B z vyhrazených 768 B") {
+			@h1() {
+				Bootloader <span class="text-brand-600">pro ATtiny84</span>
+			}
+			@lead() {
+				Je to malý program, který v čipu zůstává a umí přijmout jiný. Napsali jsme ho v assembleru pro 8 MHz, signál čte z IR přijímače na PB2 a kódování přebírá z knihovny RadioHead (RH_ASK). Přerušení nepoužívá, tabulka vektorů tak zůstává celá aplikaci.
+			}
+		}
+		@section("Rozložení paměti", "Z 8 kB flash zůstává aplikaci 7424 bajtů, tedy 116 stránek. Do oblasti bootloaderu se nikdy nezapisuje, adresa každé stránky se kontroluje.") {
+			<div class="flex rounded-2xl overflow-hidden font-bold text-center text-sm" role="img" aria-label="Aplikace od 0x0000 do 0x1CFF, bootloader od 0x1D00 do 0x1FFF">
+				<div class="bg-white border border-gray-200 py-8 px-2" style="width:76%">Aplikace, 0x0000 až 0x1CFF</div>
+				<div class="bg-brand-950 text-brand-500 py-8 px-1 break-words" style="width:24%">Bootloader od 0x1D00</div>
+			</div>
+			<p class="text-sm text-gray-500 mt-3">Dílek bootloaderu je nakreslený širší, ve skutečnosti zabírá necelou desetinu flash.</p>
+		}
+		@section("Kdy se spustí", "") {
+			<div class="grid md:grid-cols-2 gap-8">
+				@card("Prázdný čip") {
+					Po naprogramování přes ISP nebo po smazání při timeoutu dojde procesor po resetu rovnou do bootloaderu.
+				}
+				@card("Čip s aplikací") {
+					Reset vede do aplikace. Bootloader běží jen tehdy, když do něj aplikace sama skočí, typicky po přijetí zaváděcí zprávy <code class="text-brand-950">FF B0 07 53</code>. Detekci zprávy si aplikace půjčuje z bootloaderu přes tabulku skoků.
+				}
+			</div>
+		}
+		@section("Jak se posílá jeden bajt", "Každá čtveřice bitů se vysílá jako šestibitový symbol se třemi jedničkami a třemi nulami, jinak by se přijímač rozladil. Nejdřív jde horní čtveřice, každý symbol od nejvyššího bitu. Přepište hodnotu a sledujte, jak se průběh změní.") {
+			<div class="bg-brand-950 text-white rounded-[2rem] p-6 md:p-10" x-data="encoder">
+				<label class="font-bold flex items-center gap-3 flex-wrap">
+					Bajt hexadecimálně 0x
+					<input type="text" maxlength="2" x-model="text" class="w-20 rounded-xl px-3 py-2 text-brand-950 font-mono text-xl uppercase"/>
+				</label>
+				<p class="mt-4 text-brand-500" x-show="!valid" x-cloak>Zadejte jednu nebo dvě číslice 0 až F.</p>
+				<div x-show="valid">
+					<svg viewBox="0 0 480 80" class="w-full h-auto mt-8" aria-hidden="true">
+						<path :d="path" fill="none" stroke="#E39314" stroke-width="3"></path>
+						<line x1="240" x2="240" y1="0" y2="80" stroke="#475569" stroke-dasharray="4"></line>
+					</svg>
+					<div class="grid grid-cols-2 mt-3 text-center font-mono text-lg tracking-widest">
+						<span x-text="symbols[0]"></span>
+						<span x-text="symbols[1]"></span>
+					</div>
+				</div>
+			</div>
+		}
+		@section("Co je v jedné zprávě", "Jedna stránka flash, dohromady 68 bajtů. S preambulí a START symbolem trvá asi 432 ms.") {
+			@table([][]string{
+				{"Pole", "Bajtů", "Obsah"},
+				{"ZH", "1", "horní bajt adresy stránky, bit 7 označuje první zprávu programu"},
+				{"ZL", "1", "dolní bajt adresy stránky"},
+				{"index", "1", "klesá po jedné, poslední stránka má 1"},
+				{"data", "64", "obsah stránky, neúplná se doplní 0xFF"},
+				{"CRC", "1", "CRC-8/Maxim přes všechno předchozí"},
+			})
+		}
+		@section("Jak dlouho potrvá nahrání", "Linka nemá potvrzování. Vysílač proto posílá celý program několikrát dokola a čip si v dalším kole vyzvedne stránky, které mu chybí.") {
+			<div class="bg-white rounded-[2rem] border border-gray-100 shadow-sm p-8 grid md:grid-cols-2 gap-8 items-center" x-data="{ size: 4096, rounds: 2, get pages() { return Math.ceil(this.size / 64) }, get seconds() { return Math.round(this.pages * this.rounds * 0.442) } }">
+				<div class="space-y-6">
+					<label class="block font-bold text-brand-950">
+						Velikost programu: <span x-text="size"></span> B
+						<input type="range" min="64" max="7424" step="64" x-model.number="size" class="w-full accent-brand-600 mt-2"/>
+					</label>
+					<label class="block font-bold text-brand-950">
+						Počet kol: <span x-text="rounds"></span>
+						<input type="range" min="1" max="5" x-model.number="rounds" class="w-full accent-brand-600 mt-2"/>
+					</label>
+				</div>
+				<p class="text-center text-gray-600">
+					<span class="block text-6xl font-black text-brand-950"><span x-text="seconds">57</span> s</span>
+					vysílání pro <span x-text="pages">64</span> stránek, plus několik sekund na spuštění bootloaderu
+				</p>
+			</div>
+		}
+		@section("Co hlásí LED na PB1", "") {
+			@table([][]string{
+				{"LED", "Význam"},
+				{"dva dlouhé záblesky s krátkými bliknutími", "bootloader startuje"},
+				{"svítí", "čeká na zprávy"},
+				{"přepíná se asi po 0,4 s", "přicházejí data, každá správná zpráva LED přepne"},
+				{"rychle bliká asi 6 s", "vypršel čas, maže se aplikace a následuje reset"},
+			})
+		}
+		@section("Co neumí", "") {
+			<div class="grid md:grid-cols-3 gap-8">
+				@card("Nepozná, kdo posílá") {
+					Program nahraje kdokoli, kdo zná START symbol a dosvítí na přijímač. Přenos není šifrovaný.
+				}
+				@card("Nepřežije výpadek vždy") {
+					Když vypadne napájení uprostřed zápisu, může ve flash zůstat půlka programu. Pak pomůže jen programátor.
+				}
+				@card("Kontrolní součet je krátký") {
+					CRC má 8 bitů. Před šumem chrání hlavně kontrola, že každý symbol je platný.
+				}
+			</div>
+		}
+		<script>
+			document.addEventListener('alpine:init', () => {
+				const table = [0x0D, 0x0E, 0x13, 0x15, 0x16, 0x19, 0x1A, 0x1C, 0x23, 0x25, 0x26, 0x29, 0x2A, 0x2C, 0x32, 0x34];
+				Alpine.data('encoder', () => ({
+					text: 'A5',
+					get valid() { return /^[0-9a-f]{1,2}$/i.test(this.text) },
+					get symbols() {
+						const b = this.valid ? parseInt(this.text, 16) : 0;
+						return [b >> 4, b & 15].map(n => table[n].toString(2).padStart(6, '0'));
+					},
+					get path() {
+						return [...this.symbols.join('')].map((bit, i) => {
+							const y = bit === '1' ? 10 : 70;
+							return (i ? 'V' + y : 'M0 ' + y) + 'H' + (i + 1) * 40;
+						}).join('');
+					},
+				}));
+			});
+		</script>
+	}
+}
