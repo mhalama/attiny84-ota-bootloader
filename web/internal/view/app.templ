@@ -1,7 +1,7 @@
 package view
 
 templ App() {
-	@Layout("Aplikace IRSendHex", "Aplikace pro Android, která IR vysílačem telefonu nahraje Intel HEX do ATtiny84. Umí přijmout soubor po síti.", "aplikace") {
+	@Layout("cs", "app", "Aplikace IRSendHex", "Aplikace pro Android, která IR vysílačem telefonu nahraje Intel HEX do ATtiny84. Umí přijmout soubor po síti.") {
 		@hero("Android 7 a novější") {
 			@h1() {
 				Aplikace <span class="text-brand-600">IRSendHex</span>
@@ -25,7 +25,7 @@ templ App() {
 					</ol>
 					<div x-show="way === 'net'" x-cloak class="space-y-6">
 						<p class="text-lg text-gray-700 max-w-3xl">Aplikace poslouchá na TCP portu, výchozí je 5555. Adresu ukazuje na obrazovce. Po překladu stačí jeden příkaz a odpovědi se vracejí do terminálu.</p>
-						@code("$ nc <adresa-telefonu> 5555 < sensor.hex\nOK: Přijato <počet> B (<počet> stránek), odesílám přes IR...\nOK: Odesláno přes IR")
+						@code("$ nc <adresa-telefonu> 5555 < sensor.hex\nOK: Received <počet> B (<počet> pages), sending over IR...\nOK: Sent over IR")
 						<p class="text-gray-600 max-w-3xl">Server neověřuje, kdo se připojuje. Spouštějte ho jen v síti, které věříte.</p>
 					</div>
 				</div>

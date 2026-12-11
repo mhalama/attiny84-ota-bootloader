@@ -1,15 +1,15 @@
 package cz.goedel.irsendhex.ir
 
-/** Popis programu uložený v jeho flash obrazu (struct app_info v blink.c). */
+/** Program description stored in its flash image (struct app_info in blink.c). */
 data class AppInfo(val name: String, val version: String) {
     companion object {
         private val MAGIC = "APPINFO1".toByteArray(Charsets.US_ASCII)
         private const val NAME_SIZE = 16
         private const val VERSION_SIZE = 8
 
-        /** První platný popis v programu, nebo null, pokud žádný nemá. */
+        /** The first valid description in the program, or null if it has none. */
         fun find(firmware: Firmware): AppInfo? {
-            // popis může ležet přes hranici stránek, proto se spojí sousední stránky
+            // the description may cross a page boundary, so adjacent pages are joined
             val runs = mutableListOf<MutableList<Page>>()
             for (page in firmware.pages) {
                 val last = runs.lastOrNull()
@@ -35,7 +35,7 @@ data class AppInfo(val name: String, val version: String) {
             return null
         }
 
-        /** Nulou ukončený tisknutelný ASCII text v poli dané délky. */
+        /** Zero-terminated printable ASCII text in a field of the given length. */
         private fun text(image: ByteArray, from: Int, size: Int): String? {
             val field = image.copyOfRange(from, from + size)
             val end = field.indexOf(0)

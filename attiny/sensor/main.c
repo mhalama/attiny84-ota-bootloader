@@ -24,7 +24,7 @@
 #define DIN_PIN        PA2          /* PCINT2, internal pull-up */
 #define IR_PIN         PB2          /* PCINT10, fixed by the bootloader */
 
-// 1 - chodba, 2 - obyvak, 3 - DEV
+// 1 - hallway, 2 - living room, 3 - DEV
 #define DEVICE_ID      0x03         /* unique device ID (same on the receiver) */
 
 #define RX_ADDR        0xFF         /* RH broadcast */
@@ -37,18 +37,18 @@
 #define DHT_SETTLE_MS  1500         /* DHT22 needs ~1 s after power-up */
 #define IR_LISTEN_MS   400          /* covers the 3 repeated launch messages */
 
-/* Popis programu pro IRSendHex: ve flash obrazu se hledá značka "APPINFO1",
- * za ní následuje jméno a verze, obojí ASCII doplněné nulami (a jimi i
- * ukončené). Číslice ve značce je verze tohoto formátu. */
+/* Program description for IRSendHex: the flash image is searched for the "APPINFO1"
+ * marker, followed by the name and version, both ASCII padded with zeros (and also
+ * terminated by them). The digit in the marker is the version of this format. */
 struct app_info {
-    char magic[8];              /* bez ukončovací nuly */
-    char name[16];              /* nejvýše 15 znaků */
-    char version[8];            /* nejvýše 7 znaků */
+    char magic[8];              /* without a terminating zero */
+    char name[16];              /* at most 15 characters */
+    char version[8];            /* at most 7 characters */
 };
 
-/* Bez "static" a "used": program strukturu nečte, takže by ji vypustil
- * překladač i linker (--gc-sections). Linker ji drží přepínač
- * -Wl,--undefined=app_info v Makefile, proto musí mít globální symbol. */
+/* No "static", and "used": the program does not read the structure, so both the compiler
+ * and the linker (--gc-sections) would drop it. The linker keeps it thanks to the
+ * -Wl,--undefined=app_info switch in the Makefile, so it needs a global symbol. */
 const struct app_info app_info PROGMEM __attribute__((used)) = {
     .magic = "APPINFO1",
     .name = "RF433Sensor",

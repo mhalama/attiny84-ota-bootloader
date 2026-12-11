@@ -420,13 +420,47 @@ func Bootloader() templ.Component {
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
-			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 23, " <script>\n\t\t\tdocument.addEventListener('alpine:init', () => {\n\t\t\t\tconst table = [0x0D, 0x0E, 0x13, 0x15, 0x16, 0x19, 0x1A, 0x1C, 0x23, 0x25, 0x26, 0x29, 0x2A, 0x2C, 0x32, 0x34];\n\t\t\t\tAlpine.data('encoder', () => ({\n\t\t\t\t\ttext: 'A5',\n\t\t\t\t\tget valid() { return /^[0-9a-f]{1,2}$/i.test(this.text) },\n\t\t\t\t\tget symbols() {\n\t\t\t\t\t\tconst b = this.valid ? parseInt(this.text, 16) : 0;\n\t\t\t\t\t\treturn [b >> 4, b & 15].map(n => table[n].toString(2).padStart(6, '0'));\n\t\t\t\t\t},\n\t\t\t\t\tget path() {\n\t\t\t\t\t\treturn [...this.symbols.join('')].map((bit, i) => {\n\t\t\t\t\t\t\tconst y = bit === '1' ? 10 : 70;\n\t\t\t\t\t\t\treturn (i ? 'V' + y : 'M0 ' + y) + 'H' + (i + 1) * 40;\n\t\t\t\t\t\t}).join('');\n\t\t\t\t\t},\n\t\t\t\t}));\n\t\t\t});\n\t\t</script>")
+			templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 23, " ")
+			if templ_7745c5c3_Err != nil {
+				return templ_7745c5c3_Err
+			}
+			templ_7745c5c3_Err = encoderScript().Render(ctx, templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = Layout("Bootloader pro ATtiny84", "Bootloader v assembleru pro ATtiny84, který přijímá program infračerveně s kódováním z RadioHead RH_ASK.", "bootloader").Render(templ.WithChildren(ctx, templ_7745c5c3_Var2), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = Layout("cs", "bootloader", "Bootloader pro ATtiny84", "Bootloader v assembleru pro ATtiny84, který přijímá program infračerveně s kódováním z RadioHead RH_ASK.").Render(templ.WithChildren(ctx, templ_7745c5c3_Var2), templ_7745c5c3_Buffer)
+		if templ_7745c5c3_Err != nil {
+			return templ_7745c5c3_Err
+		}
+		return nil
+	})
+}
+
+// encoderScript drives the byte encoder widget (x-data="encoder").
+func encoderScript() templ.Component {
+	return templruntime.GeneratedTemplate(func(templ_7745c5c3_Input templruntime.GeneratedComponentInput) (templ_7745c5c3_Err error) {
+		templ_7745c5c3_W, ctx := templ_7745c5c3_Input.Writer, templ_7745c5c3_Input.Context
+		if templ_7745c5c3_CtxErr := ctx.Err(); templ_7745c5c3_CtxErr != nil {
+			return templ_7745c5c3_CtxErr
+		}
+		templ_7745c5c3_Buffer, templ_7745c5c3_IsBuffer := templruntime.GetBuffer(templ_7745c5c3_W)
+		if !templ_7745c5c3_IsBuffer {
+			defer func() {
+				templ_7745c5c3_BufErr := templruntime.ReleaseBuffer(templ_7745c5c3_Buffer)
+				if templ_7745c5c3_Err == nil {
+					templ_7745c5c3_Err = templ_7745c5c3_BufErr
+				}
+			}()
+		}
+		ctx = templ.InitializeContext(ctx)
+		templ_7745c5c3_Var18 := templ.GetChildren(ctx)
+		if templ_7745c5c3_Var18 == nil {
+			templ_7745c5c3_Var18 = templ.NopComponent
+		}
+		ctx = templ.ClearChildren(ctx)
+		templ_7745c5c3_Err = templruntime.WriteString(templ_7745c5c3_Buffer, 24, "<script>\n\t\tdocument.addEventListener('alpine:init', () => {\n\t\t\tconst table = [0x0D, 0x0E, 0x13, 0x15, 0x16, 0x19, 0x1A, 0x1C, 0x23, 0x25, 0x26, 0x29, 0x2A, 0x2C, 0x32, 0x34];\n\t\t\tAlpine.data('encoder', () => ({\n\t\t\t\ttext: 'A5',\n\t\t\t\tget valid() { return /^[0-9a-f]{1,2}$/i.test(this.text) },\n\t\t\t\tget symbols() {\n\t\t\t\t\tconst b = this.valid ? parseInt(this.text, 16) : 0;\n\t\t\t\t\treturn [b >> 4, b & 15].map(n => table[n].toString(2).padStart(6, '0'));\n\t\t\t\t},\n\t\t\t\tget path() {\n\t\t\t\t\treturn [...this.symbols.join('')].map((bit, i) => {\n\t\t\t\t\t\tconst y = bit === '1' ? 10 : 70;\n\t\t\t\t\t\treturn (i ? 'V' + y : 'M0 ' + y) + 'H' + (i + 1) * 40;\n\t\t\t\t\t}).join('');\n\t\t\t\t},\n\t\t\t}));\n\t\t});\n\t</script>")
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

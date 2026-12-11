@@ -12,7 +12,7 @@ import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.milliseconds
 
 /**
- * Odesílání firmwaru přes IR vysílač definovaným bootloader protokolem.
+ * Sends firmware through the IR emitter using the defined bootloader protocol.
  */
 class IrHexSender(
     private val transmitter: IrTransmitter,
@@ -26,8 +26,8 @@ class IrHexSender(
         config: Settings,
         onStatus: (Status) -> Unit,
     ) {
-        check(hasEmitter) { "Tento telefon nemá IR vysílač." }
-        val startSymbol = requireNotNull(config.startSymbolValue) { "Neplatný START symbol" }
+        check(hasEmitter) { "This phone has no IR emitter." }
+        val startSymbol = requireNotNull(config.startSymbolValue) { "Invalid START symbol" }
 
         val messages = BootProtocol.round(firmware, startSymbol, config.bitUs)
         val launcher = BootProtocol.launch(startSymbol, config.bitUs)
@@ -48,14 +48,14 @@ class IrHexSender(
         onStatus(Status.Done)
     }
 
-    /** Odvysílá jednu zprávu a počká mezeru za ní. */
+    /** Transmits one message and waits for the gap after it. */
     private suspend fun transmit(config: Settings, message: Message) {
         withContext(ioDispatcher) {
             ensureActive()
             val start = elapsedRealtimeMs()
             transmitter.transmit(config.carrierHz, message.pattern)
-            // Některá zařízení se z transmit() vrátí dřív, než dovysílají,
-            // proto se čeká podle délky zprávy; pak mezera na zápis stránky.
+            // Some devices return from transmit() before they finish transmitting,
+            // so wait according to the message length; then the gap for the page write.
             val airMs = (message.durationUs + 999) / 1000
             delay((start + airMs - elapsedRealtimeMs()).coerceAtLeast(0).milliseconds)
             delay(config.gapMs.milliseconds)

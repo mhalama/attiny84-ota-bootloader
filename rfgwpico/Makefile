@@ -2,16 +2,16 @@ BUILD ?= build
 
 .PHONY: build flash test clean
 
-# Pico SDK: ~/pico/pico-sdk nebo PICO_SDK_PATH; vyzaduje wifi.cmake
+# Pico SDK: ~/pico/pico-sdk or PICO_SDK_PATH; requires wifi.cmake
 build:
 	cmake -S . -B $(BUILD)
 	cmake --build $(BUILD) -j
 
-# Nahraje a spusti firmware (Pico muze byt i v BOOTSEL rezimu)
+# Uploads and starts the firmware (the Pico may also be in BOOTSEL mode)
 flash: build
 	picotool load -f -x $(BUILD)/rfgwpico.uf2
 
-# dekoder je spolecny s ../pico
+# decoder is shared with ../pico
 test:
 	$(MAKE) -C ../pico test
 

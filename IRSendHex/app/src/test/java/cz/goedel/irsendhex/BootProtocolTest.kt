@@ -52,7 +52,7 @@ class BootProtocolTest {
     fun roundSendsPageZeroLastAndFitsAndroidLimit() {
         val messages = BootProtocol.round(firmware(0, 64, 128), 0x4655)
         assertEquals(3, messages.size)
-        // Android odmítá vzory delší než 2 s
+        // Android rejects patterns longer than 2 s
         assertTrue(messages.all { it.pattern.sum() <= it.durationUs && it.durationUs < 2_000_000 })
         assertEquals(BootProtocol.MESSAGE_BITS * 500, messages[0].durationUs)
         val slower = BootProtocol.round(firmware(0), 0x4655, 520)[0]
@@ -64,7 +64,7 @@ class BootProtocolTest {
     fun launcherMatchesBootloader() {
         val launcher = BootProtocol.launch(0x4655)
         assertEquals(BootProtocol.LAUNCH_BITS * 500, launcher.durationUs)
-        // stejné dvojice symbolů jako launch_words v bootloader.S
+        // the same symbol pairs as launch_words in bootloader.S
         val body = byteArrayOf(0xFF.toByte(), 0xB0.toByte(), 0x07, 0x53)
         val bits = BootProtocol.bits(body, 0x4655)
         val words = bits.drop(36 + 16).chunked(12) { word ->
@@ -91,10 +91,10 @@ class BootProtocolTest {
         val bad = listOf(
             record(0x1D00, 0, 1) + "\n" + eof,            // bootloader
             record(0, 4, 0, 0x81) + "\n" + record(0, 0, 1) + "\n" + eof, // EEPROM
-            ":0100000001FF\n$eof",                        // kontrolní součet
-            record(0, 0, 1),                              // bez konce
-            record(0, 0, 1) + "\n" + record(0, 0, 2) + "\n" + eof, // překryv
-            eof,                                          // prázdný
+            ":0100000001FF\n$eof",                        // checksum
+            record(0, 0, 1),                              // no end record
+            record(0, 0, 1) + "\n" + record(0, 0, 2) + "\n" + eof, // overlap
+            eof,                                          // empty
             "hello",
         )
         for (text in bad) {

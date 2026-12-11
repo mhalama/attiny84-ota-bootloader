@@ -1,11 +1,11 @@
-# Obálka nad cmake:
-#   make                      překlad -> build/picoavrprg.uf2
-#   make flash                nahraje přes picotool (Pico s běžícím firmwarem se přepne do BOOTSEL
-#                             samo, jinak při připojení podrž BOOTSEL) a spustí ho
-#   make flash-uf2 [MOUNT=..] zkopíruje .uf2 na disk RPI-RP2/RP2350 (bez picotool)
-#   make reboot               restart Pica (picotool)
+# Wrapper around cmake:
+#   make                      build -> build/picoavrprg.uf2
+#   make flash                uploads with picotool (a Pico with running firmware switches to BOOTSEL
+#                             by itself, otherwise hold BOOTSEL while plugging it in) and starts it
+#   make flash-uf2 [MOUNT=..] copies the .uf2 to the RPI-RP2/RP2350 drive (without picotool)
+#   make reboot               restarts the Pico (picotool)
 #   make clean
-# Wi-Fi: soubor wifi.cmake (viz wifi.cmake.example) nebo make WIFI_SSID=sit WIFI_PASSWORD=heslo
+# Wi-Fi: the wifi.cmake file (see wifi.cmake.example) or make WIFI_SSID=mynetwork WIFI_PASSWORD=secret
 PICO_SDK_PATH ?= $(HOME)/pico/pico-sdk
 PICOTOOL      ?= picotool
 BUILD         ?= build
@@ -20,11 +20,11 @@ endif
 
 all: build
 
-# Konfigurace se spustí znovu, když se změní CMakeLists nebo wifi.cmake.
+# Configuration is run again when CMakeLists or wifi.cmake changes.
 $(BUILD)/Makefile: CMakeLists.txt $(wildcard wifi.cmake)
 	PICO_SDK_PATH=$(PICO_SDK_PATH) cmake -S . -B $(BUILD) $(CMAKE_ARGS)
 
-# Závislosti na zdrojácích hlídá cmake sám.
+# cmake tracks the source dependencies itself.
 build: $(BUILD)/Makefile
 	cmake --build $(BUILD) -j
 
@@ -32,7 +32,7 @@ flash: build
 	$(PICOTOOL) load -f -x $(UF2)
 
 flash-uf2: build
-	@test -n "$(MOUNT)" || { echo "Pico v BOOTSEL se nenašlo (MOUNT=/cesta/k/disku)"; exit 1; }
+	@test -n "$(MOUNT)" || { echo "No Pico in BOOTSEL found (MOUNT=/path/to/drive)"; exit 1; }
 	cp $(UF2) $(MOUNT)/ && sync
 
 reboot:

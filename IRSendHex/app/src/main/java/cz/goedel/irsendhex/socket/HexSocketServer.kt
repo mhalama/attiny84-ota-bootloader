@@ -49,8 +49,8 @@ sealed interface HexReceiveResult {
 }
 
 /**
- * TCP socket server postavený na Ktor (`ktor-network`), který přijímá Intel HEX soubory
- * a předává je k odeslání přes IR vysílač.
+ * TCP socket server built on Ktor (`ktor-network`) that receives Intel HEX files
+ * and passes them on to be sent through the IR emitter.
  */
 class HexSocketServer(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -148,7 +148,7 @@ class HexSocketServer(
             val hexText = try {
                 readHexPayload(readChannel)
             } catch (_: TimeoutCancellationException) {
-                writeLineSafely(writeChannel, "ERROR: Vypršel časový limit pro příjem HEX souboru")
+                writeLineSafely(writeChannel, "ERROR: Timed out while receiving the HEX file")
                 return
             } catch (e: CancellationException) {
                 throw e
@@ -166,15 +166,15 @@ class HexSocketServer(
 
             writeLineSafely(
                 writeChannel,
-                "OK: Přijato ${firmware.byteCount} B (${firmware.pages.size} stránek), odesílám přes IR...",
+                "OK: Received ${firmware.byteCount} B (${firmware.pages.size} pages), sending over IR...",
             )
 
             when (val result = onHexReceived(remoteLabel, firmware)) {
                 HexReceiveResult.Sent ->
-                    writeLineSafely(writeChannel, "OK: Odesláno přes IR")
+                    writeLineSafely(writeChannel, "OK: Sent over IR")
 
                 HexReceiveResult.Cancelled ->
-                    writeLineSafely(writeChannel, "CANCELLED: Přenos byl zastaven")
+                    writeLineSafely(writeChannel, "CANCELLED: Transfer was stopped")
 
                 is HexReceiveResult.Rejected ->
                     writeLineSafely(writeChannel, "ERROR: ${result.reason}")
@@ -182,7 +182,7 @@ class HexSocketServer(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            // Uzavření spojení ze strany klienta nevyvolává pád serveru
+            // The client closing the connection does not crash the server
         } finally {
             runCatching { socket.close() }
         }
@@ -194,7 +194,7 @@ class HexSocketServer(
             val lineBuffer = StringBuilder()
             while (true) {
                 val remaining = IntelHex.MAX_FILE_CHARS - sb.length
-                require(remaining > 0) { "Soubor je příliš velký" }
+                require(remaining > 0) { "The file is too large" }
                 lineBuffer.setLength(0)
                 val hasLine = try {
                     channel.readLineStrictTo(
@@ -205,13 +205,13 @@ class HexSocketServer(
                 } catch (_: EOFException) {
                     lineBuffer.isNotEmpty()
                 } catch (e: TooLongLineException) {
-                    throw IllegalArgumentException("Soubor je příliš velký", e)
+                    throw IllegalArgumentException("The file is too large", e)
                 }
                 if (!hasLine) break
 
                 val line = lineBuffer.toString()
                 if (sb.length + line.length + 1 > IntelHex.MAX_FILE_CHARS) {
-                    throw IllegalArgumentException("Soubor je příliš velký")
+                    throw IllegalArgumentException("The file is too large")
                 }
                 sb.append(line).append('\n')
                 if (IntelHex.isEofRecord(line)) break
@@ -225,7 +225,7 @@ class HexSocketServer(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            // Klient mohl spojení uzavřít hned po odeslání dat (fire-and-forget)
+            // The client may have closed the connection right after sending the data (fire-and-forget)
         }
     }
 

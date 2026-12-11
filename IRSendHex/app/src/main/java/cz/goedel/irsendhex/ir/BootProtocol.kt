@@ -1,18 +1,18 @@
 package cz.goedel.irsendhex.ir
 
-/** Jedna zpráva k odvysílání. */
+/** One message to transmit. */
 class Message(
-    /** Střídavě doba s nosnou a bez ní v µs, začíná i končí nosnou. */
+    /** Alternating durations with and without carrier in µs, starts and ends with carrier. */
     val pattern: IntArray,
-    /** Délka celé zprávy v µs včetně klidu na začátku a na konci. */
+    /** Length of the whole message in µs, including the idle time at the start and end. */
     val durationUs: Int,
 )
 
-/** Kódování zpráv pro bootloader v attiny/bootloader/bootloader.S. */
+/** Message encoding for the bootloader in attiny/bootloader/bootloader.S. */
 object BootProtocol {
-    /** Nominální délka bitu (2000 b/s). */
+    /** Nominal bit length (2000 b/s). */
     const val BIT_US = 500
-    /** Preambule, START symbol a 68 bajtů po 12 bitech. */
+    /** Preamble, START symbol and 68 bytes of 12 bits each. */
     const val MESSAGE_BITS = 36 + 16 + 68 * 12
     const val PAGE_SIZE = 64
     const val BOOTLOADER_START = 0x1D00
@@ -21,26 +21,26 @@ object BootProtocol {
         "4655", "1177", "1C97", "28BB", "345B", "44EB", "519B", "5CAC", "68C7",
     )
 
-    /** Kolikrát se před programem pošle zavaděč. */
+    /** How many times the launcher is sent before the program. */
     const val LAUNCH_REPEATS = 3
-    /** Čekání po zavaděči: bootloader po startu asi 3,75 s bliká a teprve pak přijímá. */
+    /** Wait after the launcher: after start the bootloader blinks for about 3.75 s and only then receives. */
     const val LAUNCH_WAIT_MS = 2200
-    /** Preambule, START symbol a 4 bajty zavaděče. */
+    /** Preamble, START symbol and 4 launcher bytes. */
     const val LAUNCH_BITS = 36 + 16 + 4 * 12
 
-    /** Bajty zavaděče, poslední je CRC. Musí odpovídat launch_words v bootloader.S. */
+    /** Launcher bytes, the last one is the CRC. Must match launch_words in bootloader.S. */
     private val LAUNCH_BODY = byteArrayOf(0xFF.toByte(), 0xB0.toByte(), 0x07, 0x53)
 
     private const val FIRST_MESSAGE_FLAG = 0x80
     private const val PREAMBLE_PAIRS = 18
 
-    /** Kódování 4b -> 6b z RadioHead. */
+    /** 4b -> 6b encoding from RadioHead. */
     private val SYMBOLS = intArrayOf(
         0x0D, 0x0E, 0x13, 0x15, 0x16, 0x19, 0x1A, 0x1C,
         0x23, 0x25, 0x26, 0x29, 0x2A, 0x2C, 0x32, 0x34,
     )
 
-    /** CRC-8/Maxim, reflektovaný polynom 0x8C, počáteční hodnota 0. */
+    /** CRC-8/Maxim, reflected polynomial 0x8C, initial value 0. */
     fun crc8(data: ByteArray): Int {
         var crc = 0
         for (byte in data) {
@@ -52,7 +52,7 @@ object BootProtocol {
         return crc
     }
 
-    /** Tělo zprávy: ZH, ZL, index, 64 bajtů dat, CRC. */
+    /** Message body: ZH, ZL, index, 64 data bytes, CRC. */
     fun body(page: Page, index: Int, first: Boolean): ByteArray {
         require(page.data.size == PAGE_SIZE)
         require(page.address % PAGE_SIZE == 0 && page.address in 0 until BOOTLOADER_START)
@@ -62,7 +62,7 @@ object BootProtocol {
         return head + crc8(head).toByte()
     }
 
-    /** Bity v pořadí vysílání; true = úroveň H na pinu přijímače. */
+    /** Bits in transmission order; true = high level on the receiver pin. */
     fun bits(body: ByteArray, startSymbol: Int): BooleanArray {
         val out = ArrayList<Boolean>(PREAMBLE_PAIRS * 2 + 16 + body.size * 12)
         fun put(value: Int, width: Int) {
@@ -72,16 +72,17 @@ object BootProtocol {
         put(startSymbol, 16)
         for (byte in body) {
             val v = byte.toInt() and 0xFF
-            put(SYMBOLS[v shr 4], 6)   // nejdřív horní nibble (opačně než RH_ASK)
+            put(SYMBOLS[v shr 4], 6)   // high nibble first (the opposite of RH_ASK)
             put(SYMBOLS[v and 0x0F], 6)
         }
         return out.toBooleanArray()
     }
 
     /**
-     * Převod bitů na vzor pro ConsumerIrManager. Přijímač typu TSOP má výstup
-     * invertovaný: nosná = L = bit 0, klid = H = bit 1. Klid před první a za
-     * poslední nosnou se do vzoru nedává, linka je v něm i tak.
+     * Converts bits to a pattern for ConsumerIrManager. A TSOP-type receiver has
+     * an inverted output: carrier = L = bit 0, idle = H = bit 1. The idle time
+     * before the first and after the last carrier is left out of the pattern, the
+     * line is idle then anyway.
      */
     fun pattern(bits: BooleanArray, bitUs: Int = BIT_US): IntArray {
         val out = ArrayList<Int>()
@@ -98,8 +99,8 @@ object BootProtocol {
     }
 
     /**
-     * Zavaděč: zpráva, po které běžící aplikace spustí bootloader. Už běžící
-     * bootloader ji zahodí, takže ji lze poslat vždy.
+     * Launcher: a message that makes a running application start the bootloader.
+     * An already running bootloader discards it, so it can always be sent.
      */
     fun launch(startSymbol: Int, bitUs: Int = BIT_US): Message =
         message(bits(LAUNCH_BODY, startSymbol), bitUs)
@@ -108,8 +109,9 @@ object BootProtocol {
         Message(pattern(bits, bitUs), bits.size * bitUs)
 
     /**
-     * Zprávy jednoho kola v pořadí vysílání. Stránka na adrese 0 jde poslední:
-     * dokud není zapsaná, vede na čipu bez aplikace reset zpět do bootloaderu.
+     * Messages of one round in transmission order. The page at address 0 goes last:
+     * until it is written, a reset on a chip without an application leads back to
+     * the bootloader.
      */
     fun round(firmware: Firmware, startSymbol: Int, bitUs: Int = BIT_US): List<Message> {
         val ordered = firmware.pages.sortedBy { if (it.address == 0) Int.MAX_VALUE else it.address }

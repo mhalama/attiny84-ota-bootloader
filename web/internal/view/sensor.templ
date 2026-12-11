@@ -3,7 +3,7 @@ package view
 import "fmt"
 
 templ Sensor(first Packet) {
-	@Layout("Senzor pohybu a teploty", "Bateriový senzor na ATtiny84: pohyb, teplota, vlhkost a kontakt, šifra Speck64/128 a ochrana proti replay útokům.", "projekty") {
+	@Layout("cs", "sensor", "Senzor pohybu a teploty", "Bateriový senzor na ATtiny84: pohyb, teplota, vlhkost a kontakt, šifra Speck64/128 a ochrana proti replay útokům.") {
 		@hero("ATtiny84, DHT22, PIR a STX882") {
 			@h1() {
 				Senzor pohybu <span class="text-brand-600">a teploty</span>
@@ -82,12 +82,12 @@ templ Sensor(first Packet) {
 	}
 }
 
-// PacketResult je část, kterou HTMX po odeslání vymění.
+// PacketResult is the fragment HTMX swaps after a submit.
 templ PacketResult(p Packet) {
 	<div class="bg-white rounded-[2rem] border border-gray-100 shadow-xl p-6 md:p-8 space-y-8">
 		<p class={ "rounded-2xl px-5 py-4 font-bold", templ.KV("bg-green-100 text-green-900", p.Accepted), templ.KV("bg-red-100 text-red-900", !p.Accepted) }>{ p.Verdict }</p>
 		<div>
-			<h3 class="font-bold text-brand-950 mb-3">Co senzor chce říct</h3>
+			<h3 class="font-bold text-brand-950 mb-3">{ texts[p.Lang].PacketPlain }</h3>
 			<div class="flex flex-wrap gap-2">
 				for _, f := range p.Fields {
 					<div class={ "rounded-xl px-3 py-2", f.Class }>
@@ -99,7 +99,7 @@ templ PacketResult(p Packet) {
 			</div>
 		</div>
 		<div>
-			<h3 class="font-bold text-brand-950 mb-3">Co je slyšet na 433 MHz</h3>
+			<h3 class="font-bold text-brand-950 mb-3">{ texts[p.Lang].PacketCipher }</h3>
 			<div class="bg-brand-950 text-brand-500 rounded-2xl p-5 font-mono font-bold text-lg leading-loose">
 				for _, block := range p.Cipher {
 					<div>{ block }</div>

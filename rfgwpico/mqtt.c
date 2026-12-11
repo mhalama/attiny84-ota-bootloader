@@ -18,7 +18,7 @@ static char host[64];
 static uint16_t port = 1883;
 static ip_addr_t broker;
 static volatile bool resolved, online_pending;
-static unsigned rx_count, frame_count;     // nove zpravy / vsechny kopie
+static unsigned rx_count, frame_count;     // new messages / all copies
 
 // mqtt://host[:port]
 static bool parse_uri(const char *uri) {
@@ -42,10 +42,10 @@ static bool publish(const char *topic, const char *payload, int qos, int retain)
 
 static void connection_cb(mqtt_client_t *c, void *arg, mqtt_connection_status_t st) {
     if (st == MQTT_CONNECT_ACCEPTED) {
-        printf("mqtt: pripojeno\n");
+        printf("mqtt: connected\n");
         online_pending = true;
     } else {
-        printf("mqtt: odpojeno (%d)\n", st);
+        printf("mqtt: disconnected (%d)\n", st);
     }
 }
 
@@ -58,13 +58,13 @@ static void dns_cb(const char *name, const ip_addr_t *addr, void *arg) {
 
 void mqtt_init(void) {
     if (sizeof(MQTT_URI) == 1 || !parse_uri(MQTT_URI)) {
-        printf("mqtt: MQTT_URI neni nastaveno nebo je vadne, MQTT vypnuto\n");
+        printf("mqtt: MQTT_URI is not set or is invalid, MQTT disabled\n");
         return;
     }
     cyw43_arch_lwip_begin();
     client = mqtt_client_new();
     cyw43_arch_lwip_end();
-    if (!client) printf("mqtt: nedostatek pameti (MEM_SIZE), MQTT vypnuto\n");
+    if (!client) printf("mqtt: out of memory (MEM_SIZE), MQTT disabled\n");
 }
 
 static bool is_connected(void) {
@@ -97,7 +97,7 @@ static void try_connect(void) {
         resolved = e == ERR_OK;
     }
     if (resolved) {
-        // ERR_ISCONN = predchozi pokus jeste bezi
+        // ERR_ISCONN = the previous attempt is still running
         err_t e = mqtt_client_connect(client, &broker, port, connection_cb,
                                       NULL, &info);
         if (e != ERR_OK && e != ERR_ISCONN) printf("mqtt: connect err %d\n", e);
@@ -113,7 +113,7 @@ static void heartbeat(void) {
              "{\"uptime\":%lu,\"rssi\":%ld,\"rx\":%u,\"frames\":%u}",
              (unsigned long)(time_us_64() / 1000000), (long)rssi,
              rx_count, frame_count);
-    // obnovi i retained stav, kdyby ho broker ztratil
+    // also restores the retained status in case the broker lost it
     publish(STATUS_TOPIC, "online", 1, 1);
     publish(MQTT_TOPIC "/heartbeat", json, 0, 0);
 }
@@ -149,7 +149,7 @@ void mqtt_count_frame(void) {
 void mqtt_publish_msg(const sensor_msg_t *m) {
     rx_count++;
     if (!client || !is_connected()) {
-        if (client) printf("mqtt: nepripojeno, zprava zahozena\n");
+        if (client) printf("mqtt: not connected, message dropped\n");
         return;
     }
     ha_announce(publish, m->device);
@@ -169,5 +169,5 @@ void mqtt_publish_msg(const sensor_msg_t *m) {
              (unsigned long)m->counter, m->event,
              !!(m->status & 0x01), !!(m->status & 0x02), th, vb);
     printf("mqtt: %s %s\n", topic, json);
-    if (!publish(topic, json, 1, 0)) printf("mqtt: publikace selhala\n");
+    if (!publish(topic, json, 1, 0)) printf("mqtt: publish failed\n");
 }

@@ -1,7 +1,7 @@
 package view
 
 templ Home() {
-	@Layout("Programy pro ATtiny do kroužků", "Malé projekty s ATtiny84 pro kroužky techniky. Program se do čipu nahraje telefonem přes infračervený vysílač.", "projekty") {
+	@Layout("cs", "home", "Programy pro ATtiny do kroužků", "Malé projekty s ATtiny84 pro kroužky techniky. Program se do čipu nahraje telefonem přes infračervený vysílač.") {
 		@hero("Pro kroužky techniky") {
 			<div class="grid lg:grid-cols-2 gap-12 lg:gap-16 items-center">
 				<div>
@@ -32,8 +32,8 @@ templ Home() {
 		<div id="projekty" class="scroll-mt-20">
 			@section("Projekty", "Zatím jsou dva. Začněte blikáním, ověříte si na něm, že nahrávání funguje.") {
 				<div class="grid md:grid-cols-2 gap-8">
-					for _, p := range projects {
-						@projectCard(p)
+					for _, p := range projects["cs"] {
+						@projectCard("cs", p, "Součástky: ", "V telefonu se uloží jako ")
 					}
 				</div>
 			}
@@ -41,12 +41,12 @@ templ Home() {
 	}
 }
 
-templ projectCard(p Project) {
-	<a href={ templ.SafeURL("/projekty/" + p.Slug) } class="flex flex-col bg-white p-8 rounded-[2rem] border border-gray-100 shadow-sm hover:border-brand-600 hover:shadow-xl transition">
+templ projectCard(lang string, p Project, parts, saved string) {
+	<a href={ templ.SafeURL(pagePath(lang, p.Page)) } class="flex flex-col bg-white p-8 rounded-[2rem] border border-gray-100 shadow-sm hover:border-brand-600 hover:shadow-xl transition">
 		<span class="self-start rounded-full bg-brand-600/10 text-brand-600 font-bold text-sm px-3 py-1 mb-4">{ p.Level }</span>
 		<h3 class="text-2xl font-bold text-brand-950 mb-3">{ p.Title }</h3>
 		<p class="text-gray-600 leading-relaxed mb-5">{ p.Summary }</p>
-		<p class="text-sm text-gray-500 mt-auto">Součástky: { p.Parts }</p>
-		<p class="text-sm text-gray-500">V telefonu se uloží jako { p.Name } { p.Version }</p>
+		<p class="text-sm text-gray-500 mt-auto">{ parts }{ p.Parts }</p>
+		<p class="text-sm text-gray-500">{ saved }{ p.Name } { p.Version }</p>
 	</a>
 }

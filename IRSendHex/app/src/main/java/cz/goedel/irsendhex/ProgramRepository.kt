@@ -11,7 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 
-/** Položka seznamu uložených programů. */
+/** An item in the list of stored programs. */
 data class StoredProgram(val id: Long, val name: String, val version: String, val size: Long)
 
 class ProgramRepository(
@@ -26,9 +26,10 @@ class ProgramRepository(
             .mapToList(ioDispatcher)
 
     /**
-     * Uloží program pod jménem a verzí z jeho popisu. Program, který nezačíná
-     * na adrese 0 nebo má mezi stránkami díru, se neukládá: ze souvislého
-     * obrazu by se při dalším nahrání přepsaly i stránky, které neobsahuje.
+     * Stores a program under the name and version from its description. A program
+     * that does not start at address 0 or has a gap between pages is not stored:
+     * uploading it again from a contiguous image would also overwrite pages it
+     * does not contain.
      */
     suspend fun save(file: LoadedFile): Boolean {
         val info = file.appInfo ?: return false
@@ -41,7 +42,7 @@ class ProgramRepository(
         return true
     }
 
-    /** Uložený program připravený k odeslání, nebo null, pokud už neexistuje. */
+    /** A stored program ready to send, or null if it no longer exists. */
     suspend fun load(id: Long): LoadedFile? = withContext(ioDispatcher) {
         queries.selectById(id).executeAsOneOrNull()?.let { row ->
             val pages = (row.image.indices step BootProtocol.PAGE_SIZE).map {

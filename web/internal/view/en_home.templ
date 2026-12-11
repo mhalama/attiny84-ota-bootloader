@@ -1,0 +1,119 @@
+package view
+
+templ HomeEN() {
+	@Layout("en", "home", "ATtiny programs for tech clubs", "Small ATtiny84 projects for after-school tech clubs. A phone sends the program into the chip with its infrared transmitter.") {
+		@hero("For after-school tech clubs") {
+			<div class="grid lg:grid-cols-2 gap-12 lg:gap-16 items-center">
+				<div>
+					@h1() {
+						Write a program and <span class="text-brand-600">blink it into the chip.</span>
+					}
+					@lead() {
+						Blikni (Czech for "blink it") is a collection of small projects with the ATtiny84. A phone sends the new program to the chip as infrared light, so you don't have to unplug the board or run a cable to it.
+					}
+					<div class="flex flex-col sm:flex-row gap-4 mt-10">
+						<a href="#projects" class="bg-brand-950 text-white px-8 py-4 rounded-2xl font-black text-lg hover:bg-brand-600 transition shadow-2xl shadow-brand-950/20 text-center">Pick a project</a>
+						<a href="/en/getting-started" class="px-8 py-4 rounded-2xl font-black text-lg text-brand-950 border-2 border-brand-950 hover:border-brand-600 hover:text-brand-600 transition text-center">Get started</a>
+					</div>
+				</div>
+				<figure class="bg-brand-950 rounded-[2rem] p-6 sm:p-8 shadow-2xl">
+					<svg viewBox="0 0 560 110" class="w-full h-auto" role="img" aria-label="Signal waveform: preamble and START symbol">
+						<path d={ wave(preambleBits, 20, 20, 90) } fill="none" stroke="#94A3B8" stroke-width="3"></path>
+						<g transform="translate(240 0)">
+							<path d={ wave(startBits, 20, 20, 90) } fill="none" stroke="#E39314" stroke-width="3"></path>
+						</g>
+					</svg>
+					<figcaption class="mt-6 text-gray-400 leading-relaxed">
+						This is how a message begins. The grey part helps the chip catch the rhythm. The orange part is the <span class="text-brand-500 font-bold">START symbol 0x4655</span>, which tells the chip the message is meant for it. One bit lasts half a millisecond.
+					</figcaption>
+				</figure>
+			</div>
+		}
+		<div id="projects" class="scroll-mt-20">
+			@section("Projects", "There are two so far. Start with Blink, it shows you that flashing works.") {
+				<div class="grid md:grid-cols-2 gap-8">
+					for _, p := range projects["en"] {
+						@projectCard("en", p, "Parts: ", "Saved in the phone as ")
+					}
+				</div>
+			}
+		</div>
+	}
+}
+
+templ StartEN() {
+	@Layout("en", "start", "Getting started", "What you need and how to send your first program to an ATtiny84 from a phone.") {
+		@hero("For club leaders") {
+			@h1() {
+				Getting started
+			}
+			@lead() {
+				Every new chip has to go through a programmer once to get the bootloader. That is the leader's job. After that the children only use the phone.
+			}
+		}
+		@section("What you need", "") {
+			<div class="grid md:grid-cols-3 gap-8">
+				@card("A board") {
+					ATtiny84, an IR receiver on PB2, an LED on PB1 and power. The wiring is on the <a href="/en/projects/blink" class="text-brand-600 font-bold underline">Blink page</a>.
+				}
+				@card("A programmer") {
+					Any ISP programmer that works with avrdude. The project has its own, built on a Raspberry Pi Pico 2 W: <a href="/en/first-flash" class="text-brand-600 font-bold underline">wiring and steps</a>.
+				}
+				@card("A phone with an IR transmitter") {
+					Android 7 or newer. Many phones have no built-in IR transmitter, so check before you count on them.
+				}
+			</div>
+		}
+		@section("Steps", "") {
+			<ol class="list-decimal pl-6 space-y-4 text-lg text-gray-700 max-w-3xl marker:font-black marker:text-brand-600">
+				<li>Set the fuses and flash Blink together with the bootloader over ISP, as described under <a href="/en/first-flash" class="text-brand-600 font-bold underline">First flash</a>.</li>
+				<li>Install the <a href="/en/app" class="text-brand-600 font-bold underline">IRSendHex</a> app on the phone and set the same START symbol in it.</li>
+				<li>Change a number in the program, compile it and send it to the phone with make send.</li>
+				<li>Point the phone at the receiver and wait until the LED starts blinking the new way.</li>
+			</ol>
+		}
+		@section("With several boards", "The chip does not check who is sending, and infrared light bounces around a room. Give every board its own START symbol and write it on the board.") {
+			@code("0x4655  0x1177  0x1C97  0x28BB  0x345B  0x44EB  0x519B  0x5CAC  0x68C7")
+			<p class="text-gray-600 mt-4 max-w-3xl">These nine values differ well enough from each other. For a bigger group you need more of them; the rules are in the bootloader README.</p>
+		}
+	}
+}
+
+templ BlinkEN() {
+	@Layout("en", "blink", "Blink: the first program", "The first ATtiny84 project: a blinking LED that you reprogram from a phone.") {
+		@hero("First try") {
+			@h1() {
+				Blinking <span class="text-brand-600">one LED</span>
+			}
+			@lead() {
+				The shortest program that tells you everything works. The chip switches an LED on and off and meanwhile listens for a new version from the phone.
+			}
+		}
+		@section("Wiring", "ATtiny84 in a DIP14 package. A 100 nF capacitor close to the chip's power pins is a good idea.") {
+			@table([][]string{
+				{"Chip pin", "Connect", "Purpose"},
+				{"1 (VCC)", "+ supply, 3 to 5 V depending on the receiver", "power"},
+				{"14 (GND)", "ground", "power"},
+				{"3 (PB1)", "LED through a resistor, for example 330 Ω, to ground", "the thing that blinks"},
+				{"5 (PB2)", "output of the IR receiver", "receiving a new program"},
+			})
+		}
+		@section("Program", "All of it is in attiny/blink/blink.c. This is the main loop:") {
+			@code("for (;;) {\n    PORTB ^= _BV(PB1);      /* toggle the LED */\n    _delay_ms(150);\n}")
+			<p class="text-gray-600 mt-4 max-w-3xl">The delay comes out a little longer than 150 ms because the chip samples the IR receiver in the meantime.</p>
+		}
+		@section("Try changing it", "") {
+			<div class="grid md:grid-cols-2 gap-8">
+				@card("Slower blinking") {
+					Change 150 to 1000, compile and send it again. The LED now toggles about once a second.
+				}
+				@card("Your own rhythm") {
+					Try keeping the LED on for a long time and off only briefly. You will need two delays, and instead of toggling the pin you switch it on and off separately.
+				}
+			</div>
+		}
+		@section("Flashing", "The first time with a programmer, then with the phone. Use your board's START symbol, and your programmer's address instead of 192.168.1.50.") {
+			@code("cd attiny/bootloader\nmake fuses PICO_IP=192.168.1.50     # once for a new chip\n\ncd ../blink\nmake flash PICO_IP=192.168.1.50 START_SYMBOL=0x1C97   # first time\nmake send                           # after every change, via the phone")
+		}
+	}
+}

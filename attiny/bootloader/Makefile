@@ -1,48 +1,48 @@
 MCU     = attiny84
-# kod zarizeni (16 bitu), stejny se zadava ve vysilaci: make START_SYMBOL=0x28BB
-# doporucene hodnoty viz README.md
+# device code (16 bits), the same one is entered in the transmitter: make START_SYMBOL=0x28BB
+# for recommended values see README.md
 # 4655 1177 1C97 28BB 345B 44EB 519B 5CAC 68C7
-# START_SYMBOL = 0x1C97 # Starsi delsi
-START_SYMBOL = 0x4655 # Nova delsi
+# START_SYMBOL = 0x1C97 # Older longer
+START_SYMBOL = 0x4655 # New longer
 
 ASFLAGS = -mmcu=$(MCU) -nostartfiles -nostdlib -DSTART_SYMBOL=$(START_SYMBOL)
 
-# musi odpovidat BOOTLOADER_START v bootloader.S
+# must match BOOTLOADER_START in bootloader.S
 BOOTLOADER_START = 0x1d00
 
-# sitovy programator picoavrprg: make flash PICO_IP=192.168.x.y
+# network programmer picoavrprg: make flash PICO_IP=192.168.x.y
 PICO_IP    = 192.168.15.125
 PORT       = net:$(PICO_IP):4242
 PROGRAMMER = stk500v1
 AVRDUDE    = avrdude -c $(PROGRAMMER) -p t84 -P $(PORT)
 
-# pojistky: interni RC 8 MHz bez CKDIV8, BOD 2.7 V, SELFPRGEN
+# fuses: internal RC 8 MHz without CKDIV8, BOD 2.7 V, SELFPRGEN
 LFUSE = 0xE2
 HFUSE = 0xDD
 EFUSE = 0xFE
 
 all: bootloader.hex size
 
-# preklada se vzdy: zmenu START_SYMBOL z prikazove radky make jinak nepozna
+# always rebuilt: make would otherwise not notice a START_SYMBOL change from the command line
 bootloader.elf: bootloader.S FORCE
 	avr-gcc $(ASFLAGS) -o $@ $<
 
 bootloader.hex: bootloader.elf
 	avr-objcopy -O ihex -R .eeprom $< $@
 
-# velikost samotneho bootloaderu (bez vyplne pred BOOTLOADER_START)
+# size of the bootloader itself (without the padding before BOOTLOADER_START)
 size: bootloader.elf
 	@total=$$(avr-size -A $< | awk '$$1 == ".text" {print $$2}'); \
 	echo "Start symbol: $(START_SYMBOL)"; \
-	echo "Bootloader: $$((total - $(BOOTLOADER_START))) B z $$((8192 - $(BOOTLOADER_START))) B"; \
-	test $$total -le 8192 || { echo "Bootloader se nevejde do flash!"; exit 1; }
+	echo "Bootloader: $$((total - $(BOOTLOADER_START))) B of $$((8192 - $(BOOTLOADER_START))) B"; \
+	test $$total -le 8192 || { echo "Bootloader does not fit into flash!"; exit 1; }
 
 disasm: bootloader.elf
 	avr-objdump -d $<
 
 check-port:
 	@test -n "$(PICO_IP)" || test "$(origin PORT)" != file || \
-	{ echo "Zadej PICO_IP=<adresa> nebo PORT=<port>"; exit 1; }
+	{ echo "Set PICO_IP=<address> or PORT=<port>"; exit 1; }
 
 flash: bootloader.hex check-port
 	$(AVRDUDE) -U flash:w:$<:i

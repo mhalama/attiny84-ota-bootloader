@@ -17,7 +17,7 @@
 
 /* Pins (PORTB): data to STX882 DATA, LED indicator */
 #define ASK_TX_PIN   PB0
-#define ASK_LED_PIN  PB1        /* LED: svití během vysílání */
+#define ASK_LED_PIN  PB1        /* LED: lit while transmitting */
 
 void ask_init(void);
 /* Blocking send (~0.12 s for 8 bytes at 2000 bps). Returns 0 on bad length. */

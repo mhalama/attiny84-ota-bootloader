@@ -2,34 +2,44 @@ package view
 
 import "fmt"
 
-// Spoje mezi Pico 2 W a ATtiny84 (viz picoavrprg/isp_pico.c).
+// Connections between the Pico 2 W and the ATtiny84 (see picoavrprg/isp_pico.c).
 type wire struct{ Signal, Pico, PicoPin, Tiny, TinyPin, Color string }
 
-var wires = []wire{
-	{"napájení", "3V3(OUT)", "36", "VCC", "1", "#DC2626"},
-	{"zem", "GND", "38", "GND", "14", "#0F172A"},
-	{"MOSI", "GP19", "25", "PA6", "7", "#C27803"},
-	{"MISO", "GP16", "21", "PA5", "8", "#0284C7"},
-	{"SCK", "GP18", "24", "PA4", "9", "#16A34A"},
-	{"RESET", "GP17", "22", "PB3", "4", "#7C3AED"},
+func wires(lang string) []wire {
+	power, ground := "napájení", "zem"
+	if lang == "en" {
+		power, ground = "power", "ground"
+	}
+	return []wire{
+		{power, "3V3(OUT)", "36", "VCC", "1", "#DC2626"},
+		{ground, "GND", "38", "GND", "14", "#0F172A"},
+		{"MOSI", "GP19", "25", "PA6", "7", "#C27803"},
+		{"MISO", "GP16", "21", "PA5", "8", "#0284C7"},
+		{"SCK", "GP18", "24", "PA4", "9", "#16A34A"},
+		{"RESET", "GP17", "22", "PB3", "4", "#7C3AED"},
+	}
 }
 
-func wireRows() [][]string {
-	rows := [][]string{{"Signál", "Pico 2 W", "ATtiny84 (DIP14)"}}
-	for _, w := range wires {
-		rows = append(rows, []string{w.Signal, w.Pico + ", nožička " + w.PicoPin, w.Tiny + ", nožička " + w.TinyPin})
+func wireRows(lang string) [][]string {
+	signal, pin := "Signál", ", nožička "
+	if lang == "en" {
+		signal, pin = "Signal", ", pin "
+	}
+	rows := [][]string{{signal, "Pico 2 W", "ATtiny84 (DIP14)"}}
+	for _, w := range wires(lang) {
+		rows = append(rows, []string{w.Signal, w.Pico + pin + w.PicoPin, w.Tiny + pin + w.TinyPin})
 	}
 	return rows
 }
 
-templ wiring() {
+templ wiring(lang, label string) {
 	<div class="bg-white rounded-[2rem] border border-gray-100 shadow-sm p-4 md:p-8 mb-8">
-		<svg viewBox="0 0 640 340" class="w-full h-auto" role="img" aria-label="Schéma šesti vodičů mezi Pico 2 W a ATtiny84, stejné údaje jsou v tabulce pod ním">
+		<svg viewBox="0 0 640 340" class="w-full h-auto" role="img" aria-label={ label }>
 			<rect x="0" y="0" width="170" height="340" rx="18" fill="#0F172A"></rect>
 			<rect x="470" y="0" width="170" height="340" rx="18" fill="#0F172A"></rect>
 			<text x="85" y="30" text-anchor="middle" font-size="18" font-weight="800" fill="#FFFFFF">Pico 2 W</text>
 			<text x="555" y="30" text-anchor="middle" font-size="18" font-weight="800" fill="#FFFFFF">ATtiny84</text>
-			for i, w := range wires {
+			for i, w := range wires(lang) {
 				<g transform={ fmt.Sprintf("translate(0 %d)", 75+i*48) }>
 					<line x1="170" x2="470" y1="0" y2="0" stroke={ w.Color } stroke-width="4"></line>
 					<circle cx="170" cy="0" r="6" fill="#E39314"></circle>
@@ -44,7 +54,7 @@ templ wiring() {
 }
 
 templ Programmer() {
-	@Layout("První nahrání bootloaderu", "Jak z Raspberry Pi Pico 2 W udělat síťový ISP programátor, zapojit ho k ATtiny84 a nahrát bootloader.", "programator") {
+	@Layout("cs", "programmer", "První nahrání bootloaderu", "Jak z Raspberry Pi Pico 2 W udělat síťový ISP programátor, zapojit ho k ATtiny84 a nahrát bootloader.") {
 		@hero("Jednou pro každý nový čip") {
 			@h1() {
 				První nahrání <span class="text-brand-600">bootloaderu</span>
@@ -54,8 +64,8 @@ templ Programmer() {
 			}
 		}
 		@section("Zapojení Pico k ATtiny84", "Čísla v závorkách jsou fyzické nožičky. U obou součástek se počítají od značky u prvního pinu.") {
-			@wiring()
-			@table(wireRows())
+			@wiring("cs", "Schéma šesti vodičů mezi Pico 2 W a ATtiny84, stejné údaje jsou v tabulce pod ním")
+			@table(wireRows("cs"))
 			<div class="mt-8 rounded-2xl bg-red-100 text-red-900 px-6 py-5 max-w-3xl">
 				<p class="font-bold">Čip napájejte jen z 3V3 na Picu.</p>
 				<p>Piny Pica nesnesou 5 V. Dokud je Pico připojené, nepřidávejte k destičce další zdroj.</p>

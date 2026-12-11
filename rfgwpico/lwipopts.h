@@ -6,7 +6,7 @@
 #define LWIP_NETCONN                0
 #define MEM_LIBC_MALLOC             0
 #define MEM_ALIGNMENT               4
-#define MEM_SIZE                    16000   // vc. klienta MQTT s bufferem
+#define MEM_SIZE                    16000   // incl. the MQTT client with its buffer
 #define MEMP_NUM_TCP_SEG            32
 #define MEMP_NUM_ARP_QUEUE          10
 #define PBUF_POOL_SIZE              24
@@ -31,7 +31,7 @@
 #define LWIP_DHCP_DOES_ACD_CHECK    0
 #define LWIP_STATS                  0
 
-// MQTT: discovery pro HA posila 6 zprav po ~450 B najednou
+// MQTT: HA discovery sends 6 messages of ~450 B at once
 #define MQTT_OUTPUT_RINGBUF_SIZE    4096
 #define MQTT_REQ_MAX_IN_FLIGHT      16
 #define MEMP_NUM_SYS_TIMEOUT        (LWIP_NUM_SYS_TIMEOUT_INTERNAL + 1)

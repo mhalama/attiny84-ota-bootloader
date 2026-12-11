@@ -1,40 +1,40 @@
-# rfgwpico: brana 433 MHz -> MQTT na Pico W (RP2040)
+# rfgwpico: 433 MHz -> MQTT gateway on a Pico W (RP2040)
 
-Prijima zpravy senzoru `../attiny/sensor` pres SRX887 a posila je do MQTT, vcetne
-discovery pro Home Assistant.
+Receives messages from the `../attiny/sensor` sensor via an SRX887 and sends them to MQTT,
+including discovery for Home Assistant.
 
-## Zapojeni SRX887
+## SRX887 wiring
 
 | SRX887 | Pico W                 |
 |--------|------------------------|
-| 1 ANT  | drat asi 17,3 cm       |
+| 1 ANT  | wire about 17.3 cm     |
 | 2 GND  | GND                    |
 | 3 VCC  | 3V3(OUT), pin 36       |
-| 4 CS   | GND (nizka = zapnuto)  |
+| 4 CS   | GND (low = enabled)    |
 | 5 DATA | GP15, pin 20           |
 | 6 GND  | GND                    |
 
-Piny Pica nejsou 5 V tolerantni, modul proto napajej z 3V3.
+The Pico pins are not 5 V tolerant, so power the module from 3V3.
 
-## Nastaveni a nahrani
+## Configuration and upload
 
-    cp wifi.cmake.example wifi.cmake   # doplnit Wi-Fi a MQTT
+    cp wifi.cmake.example wifi.cmake   # fill in Wi-Fi and MQTT
     make flash
-    picocom /dev/ttyACM0               # vypis
+    picocom /dev/ttyACM0               # log output
 
-Klic je v `../pico/keys.h` a musi odpovidat `../attiny/sensor/main.c`.
+The key is in `../pico/keys.h` and must match `../attiny/sensor/main.c`.
 
-## MQTT (vychozi tema `rfgwpico`)
+## MQTT (default topic `rfgwpico`)
 
-- `rfgwpico/<id>`: data senzoru jako JSON
+- `rfgwpico/<id>`: sensor data as JSON
 - `rfgwpico/status`: online/offline (retained)
-- `rfgwpico/heartbeat`: `uptime`, `rssi`, `rx` (nove zpravy), `frames`
-  (vsechny ramce s platnym CRC vcetne kopii)
+- `rfgwpico/heartbeat`: `uptime`, `rssi`, `rx` (new messages), `frames`
+  (all frames with a valid CRC including copies)
 
-Pomer `frames`/`rx` ukazuje, kolik kopii zpravy prumerne dorazi (senzor jich
-posila `REPEATS`). Hodi se pri zkouseni anteny a umisteni. Zcela ztracene
-zpravy v nem videt nejsou, ty poznas podle mezer v `counter`.
+The `frames`/`rx` ratio shows how many copies of a message arrive on average (the sensor
+sends `REPEATS` of them). It is useful when trying out antennas and placement. Completely
+lost messages do not show in it; you can spot those by gaps in `counter`.
 
-V Home Assistantu je zarizeni "RF senzor <id> (rfgwpico)". Entity jsou oddelene
-od `rfgw8266`, takze obe brany mohou bezet zaroven. LED blikne za kazdou
-prijatou zpravu.
+In Home Assistant the device is "RF sensor <id> (rfgwpico)". Its entities are separate
+from those of `rfgw8266`, so both gateways can run at the same time. The LED blinks for
+every received message.

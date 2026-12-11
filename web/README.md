@@ -1,31 +1,36 @@
 # Blikni
 
-Malé projekty s ATtiny84 pro kroužky techniky. Seznam projektů je
-v `internal/view/projects.go`.
+Small ATtiny84 projects for after-school tech clubs. The website is in Czech (`/`)
+and English (`/en`).
 
-Go, [templ](https://templ.guide), HTMX a Alpine.js. Design podle halama.eu.
+Go, [templ](https://templ.guide), HTMX and Alpine.js. Design follows halama.eu.
 
 ```sh
-make run                          # http://127.0.0.1:8080
-make run LISTEN_ADDR=:9000        # jiná adresa
+make run                          # http://127.0.0.1:8082
+make run LISTEN_ADDR=:9000        # another address
 make test
 ```
 
-Po úpravě `*.templ` je potřeba `templ generate` (dělá ho `make`).
+After editing `*.templ` run `templ generate` (`make` does it).
 
-HTMX 2.0.4 a Alpine.js 3.14.8 jsou v `static/js` a vkládají se do binárky.
-Tailwind se stejně jako na halama.eu načítá z `cdn.tailwindcss.com`, stránky
-tedy potřebují internet.
+Czech pages are in `internal/view/*.templ`, the English ones in `en_*.templ`.
+Page addresses and the texts of the shared parts are in `internal/view/data.go`,
+the project list in `internal/view/projects.go`. A change of content has to be
+made in both languages.
 
-`internal/proto` přepisuje šifrování z `../attiny/sensor` do Go pro ukázku na
-stránce senzoru. Test porovnává výstup s firmwarovým kódem.
+HTMX 2.0.4 and Alpine.js 3.14.8 are in `static/js` and embedded into the binary.
+Like halama.eu, the pages load Tailwind from `cdn.tailwindcss.com`, so they need
+internet access.
 
-## Nasazení na norasrv
+`internal/proto` ports the encryption from `../attiny/sensor` to Go for the demo
+on the sensor page. A test compares its output with the firmware code.
+
+## Deploying to norasrv
 
 ```sh
-make server-setup    # poprvé a po změně deploy/blikni.service
-make deploy          # testy, build, nahrání a restart služby
+make server-setup    # first time and after changing deploy/blikni.service
+make deploy          # tests, build, upload and service restart
 ```
 
-Služba `blikni` (systemd `--user`) běží z `/home/martin/blikni` a poslouchá na
-portu 8092 na všech rozhraních. Log: `journalctl --user -u blikni`.
+The `blikni` service (systemd `--user`) runs from `/home/martin/blikni` and
+listens on port 8092 on all interfaces. Log: `journalctl --user -u blikni`.

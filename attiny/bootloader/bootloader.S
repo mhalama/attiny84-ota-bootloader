@@ -1,122 +1,122 @@
 .global main
 
 ; ============================================================================
-; RF bootloader pro ATTINY84
+; RF bootloader for the ATTINY84
 ; ============================================================================
-; Prijem dat technikou z RH_ASK - RadioHead library - prepsanou do assembleru.
-; Cilem je mit kompaktni bootloader, proto:
-;  - implementace je v assembleru
-;  - nevyuziva se preruseni z timeru, aby nebyl problem s tabulkou preruseni
-;    (tu bude chtit vlastnit uzivatelsky program); timer se presto vyuziva
-;    pro casovani, ale ceka se aktivne smyckou
+; Data reception uses the RH_ASK technique (RadioHead library), rewritten in assembler.
+; The goal is a compact bootloader, therefore:
+;  - it is implemented in assembler
+;  - timer interrupts are not used, to avoid problems with the vector table
+;    (the user program will want to own it); the timer is still used
+;    for timing, but by busy-waiting in a loop
 ;
-; Programovani (tento kod) by mohl byt spusten z preruseni, pri prechodu hrany
-; na low na vstupu IR receiveru. Tady zjistime, jestli jde skutecne o nejake
-; vysilani pro nas - nosna 01010101 a specificky START word. Pokud do timeout
-; START word nedorazi, ukoncime preruseni a pokracuje se puvodnim programem.
-; Pokud zacneme prepisovat, predpokladame po dokonceni RESET.
+; Programming (this code) could be started from an interrupt, on a falling
+; edge on the IR receiver input. Here we find out whether it really is a
+; transmission for us - carrier 01010101 and a specific START word. If the START
+; word does not arrive within the timeout, we end the interrupt and the original program continues.
+; Once we start rewriting, we assume a RESET after completion.
 ;
-; Linka je jednosmerna (bez ACK), spolehlivost zajistuje OPAKOVANI na strane
-; vysilace: bud kazdou zpravu poslat nekolikrat po sobe, nebo (lepe) poslat
-; cely program nekolikrat dokola. Prijimac:
-;  - vadnou zpravu (neplatny symbol, neplatna adresa, index 0, spatne CRC)
-;    tise zahodi a hleda dalsi START symbol
-;  - prenos zahaji jen zpravou s priznakem PRVNI ZPRAVY (bit 7 v ZH); jeji
-;    index urcuje celkovy pocet stranek. Bez priznaku by se prijimac mohl
-;    "chytit" uprostred programu a nahrat jen jeho konec.
-;  - po zahajeni prijima jen zpravu s ocekavanym indexem; vsechny ostatni
-;    (duplikaty, zpravy z jineho kola opakovani) ignoruje a ceka dal
-;  - dokud nebyla zapsana prvni stranka, zustava puvodni aplikace nedotcena
-;  - pokud po zahajeni zapisu neprijde ocekavana stranka do RX_TIMEOUT_UNITS
-;    x 32.8 s, je program ve flashi nekompletni: smaze se cela aplikacni cast
-;    flash a watchdog provede RESET - CPU pak "projde" prazdnou flashi
-;    (0xFFFF) az k bootloaderu a prenos se muze zopakovat od zacatku.
+; The link is one-way (no ACK), reliability is provided by REPETITION on the
+; transmitter side: either send each message several times in a row, or (better)
+; send the whole program several times over. The receiver:
+;  - silently drops a bad message (invalid symbol, invalid address, index 0,
+;    wrong CRC) and searches for the next START symbol
+;  - starts a transfer only with a message carrying the FIRST MESSAGE flag (bit 7 in ZH);
+;    its index gives the total number of pages. Without the flag the receiver could
+;    "catch on" in the middle of the program and upload only its end.
+;  - after the start accepts only the message with the expected index; all others
+;    (duplicates, messages from another repetition round) are ignored and it keeps waiting
+;  - until the first page is written, the original application stays untouched
+;  - if after writing has started the expected page does not arrive within RX_TIMEOUT_UNITS
+;    x 32.8 s, the program in flash is incomplete: the whole application part of
+;    flash is erased and the watchdog performs a RESET - the CPU then "walks" through
+;    the empty flash (0xFFFF) to the bootloader and the transfer can be repeated from the start.
 ;
-; Adresa stranky z hlavicky se kontroluje: musi byt zarovnana na stranku
-; a lezet pod BOOTLOADER_START - bootloader sam sebe neprepise.
+; The page address from the header is checked: it must be page aligned
+; and lie below BOOTLOADER_START - the bootloader never overwrites itself.
 ;
-; Mezi zpravami musi vysilac nechat mezeru na zapis stranky (CPU pri nem
-; ~9 ms stoji) a poslat novou preambuli.
+; Between messages the transmitter must leave a gap for the page write (the CPU
+; is stalled for ~9 ms during it) and send a new preamble.
 ;
-; Format zpravy (jedna zprava = jedna flash stranka):
-;   START symbol, ZH, ZL (adresa stranky), index zpravy (klesa po 1,
-;   posledni stranka ma index 1), 64 bytu dat, CRC
-;   ZH bit 7 = priznak prvni zpravy programu (index = pocet stranek)
-; CRC-8/Maxim se pocita pres hlavicku i data; po zapocitani prijateho
-; CRC bytu musi vyjit 0.
+; Message format (one message = one flash page):
+;   START symbol, ZH, ZL (page address), message index (decreases by 1,
+;   the last page has index 1), 64 data bytes, CRC
+;   ZH bit 7 = flag of the first message of the program (index = number of pages)
+; CRC-8/Maxim is computed over the header and data; after including the received
+; CRC byte the result must be 0.
 ;
-; Kazdy byte se prenasi jako dva 6bitove symboly (kodovani 4b -> 6b, viz
-; tabulka nibbles), tedy 12 bitu na byte. Kazdy bit se vzorkuje 8x,
-; o hodnote rozhoduje integrator, synchronizaci drzi softwarova PLL
-; (rampa) - viz RH_ASK.cpp z RadioHead.
+; Each byte is sent as two 6-bit symbols (4b -> 6b encoding, see the
+; nibbles table), i.e. 12 bits per byte. Each bit is sampled 8 times,
+; an integrator decides its value, a software PLL (ramp) keeps
+; synchronization - see RH_ASK.cpp from RadioHead.
 ; ============================================================================
 
 #include <avr/io.h>
 
 ; ----------------------------------------------------------------------------
-; Vyuziti registru
-; r0 - r15 rezervovano pro kodovani packetu pomoci sifry Speck; vyjimkou
-; jsou r0:r1, ktere vyzaduje instrukce SPM jako datovy word.
+; Register usage
+; r0 - r15 reserved for packet encoding with the Speck cipher; the exception
+; is r0:r1, which the SPM instruction requires as the data word.
 ; ----------------------------------------------------------------------------
-; POZOR: komentare u #define musi byt C-style /* */ - preprocesor je odstrani;
-; komentar za strednikem by se vlozil do mista pouziti a "sezral" zbytek radku
-#define SPM_WORD_LOW r0             /* dolni byte wordu pro SPM */
-#define SPM_WORD_HIGH r1            /* horni byte wordu pro SPM */
-#define ZERO r2                     /* konstantni nula */
-#define RX_LAST_PIN_STATE r15       /* stav RX pinu z predchoziho vzorku */
-#define RX_BITS_COUNT_REMAINS r16   /* kolik bitu zbyva do kompletnich 12 */
-#define RX_BUF_LEN r17              /* stavovy citac zpravy (viz receive_data) */
-#define RX_INTEGRATOR r18           /* pocet vzorku "1" v aktualnim bitu (z 8) */
-#define RX_PLL_RAMP r19             /* rampa softwarove PLL (0..159) */
-#define RX_BITS_LOW r20             /* poslednich 12 prijatych bitu - dolni cast */
-#define RX_BITS_HIGH r21            /* poslednich 12 prijatych bitu - horni cast */
-#define RX_PAGES_REMAIN r22         /* kolik stranek jeste ocekavame; 0 = do flash se zatim nezapisovalo */
-#define CRC r23                     /* prubezne CRC zpravy */
-#define TMP1 r24                    /* pomocny / parametr do volani funkci */
-#define TMP2 r25                    /* pomocny - scratch */
-#define RX_MSG_INDEX r26            /* index prave prijimane zpravy (plati az po overeni CRC) */
-#define RX_TIMEOUT_CNT r27          /* timeout rozepsaneho prenosu - zbyvajici jednotky po 32.8 s */
-#define RX_TIMEOUT_BITS r28         /* r29:r28 - citac prijatych bitu pro timeout (adiw) */
-; Z-pointer drzi adresu pro programovani flash (SPM)
+; WARNING: comments on #define lines must be C-style /* */ - the preprocessor removes them;
+; a comment after a semicolon would be inserted at the point of use and "eat" the rest of the line
+#define SPM_WORD_LOW r0             /* low byte of the word for SPM */
+#define SPM_WORD_HIGH r1            /* high byte of the word for SPM */
+#define ZERO r2                     /* constant zero */
+#define RX_LAST_PIN_STATE r15       /* state of the RX pin from the previous sample */
+#define RX_BITS_COUNT_REMAINS r16   /* bits remaining to complete 12 */
+#define RX_BUF_LEN r17              /* message state counter (see receive_data) */
+#define RX_INTEGRATOR r18           /* number of "1" samples in the current bit (out of 8) */
+#define RX_PLL_RAMP r19             /* software PLL ramp (0..159) */
+#define RX_BITS_LOW r20             /* last 12 received bits - low part */
+#define RX_BITS_HIGH r21            /* last 12 received bits - high part */
+#define RX_PAGES_REMAIN r22         /* pages still expected; 0 = nothing written to flash yet */
+#define CRC r23                     /* running CRC of the message */
+#define TMP1 r24                    /* temporary / function call parameter */
+#define TMP2 r25                    /* temporary - scratch */
+#define RX_MSG_INDEX r26            /* index of the message being received (valid only after the CRC check) */
+#define RX_TIMEOUT_CNT r27          /* timeout of a transfer in progress - remaining units of 32.8 s */
+#define RX_TIMEOUT_BITS r28         /* r29:r28 - received bit counter for the timeout (adiw) */
+; Z pointer holds the address for flash programming (SPM)
 #define ZL r30
 #define ZH r31
 
-; Start symbol - kazde zarizeni by melo mit svuj vlastni; nastavuje se pri
-; prekladu (make START_SYMBOL=0x....), vychozi je "FU"
+; Start symbol - each device should have its own; set at build time
+; (make START_SYMBOL=0x....), the default is "FU"
 #ifndef START_SYMBOL
 #define START_SYMBOL 0x4655
 #endif
 #if START_SYMBOL < 0 || START_SYMBOL > 0xFFFF
-#error "START_SYMBOL musi byt 16bitove cislo"
+#error "START_SYMBOL must be a 16-bit number"
 #endif
 
-; priznak prvni zpravy programu - bit v ZH (adresa je vzdy < 0x2000, bit je volny)
+; flag of the first message of the program - bit in ZH (address is always < 0x2000, the bit is free)
 #define FIRST_MSG_BIT 7
 
-; Timeout rozepsaneho prenosu v jednotkach 65536 bitu = 32.8 s (1 - 255).
-; Musi byt delsi nez jedno cele kolo opakovani programu na strane vysilace
-; (8 kB programu = cca 52 s).
+; Timeout of a transfer in progress in units of 65536 bits = 32.8 s (1 - 255).
+; Must be longer than one whole repetition round of the program on the transmitter side
+; (8 kB program = approx. 52 s).
 #define RX_TIMEOUT_UNITS 4
 
-; velikost flash stranky ATTINY84 v bytech
+; ATTINY84 flash page size in bytes
 #define SPM_PAGE_LEN 64
 
-; zacatek bootloaderu ve flash (bytova adresa) - sem se nesmi zapisovat
-; POZOR: musi byt nasobek 256 - kontroly adresy porovnavaji jen horni byte
+; start of the bootloader in flash (byte address) - must not be written to
+; WARNING: must be a multiple of 256 - the address checks compare only the high byte
 #define BOOTLOADER_START 0x1d00
 #if (BOOTLOADER_START & 0xFF) != 0
-#error "BOOTLOADER_START musi byt nasobek 256"
+#error "BOOTLOADER_START must be a multiple of 256"
 #endif
 
-; casovani - vypocitane pomoci calctimer.c (CPU 8 MHz)
+; timing - calculated with calctimer.c (CPU 8 MHz)
 #define TIMER_PRESCALER 2           /* clk/8 -> 1 tick = 1 uS */
-/* Perioda vzorku v us. Nominalne 62.5, ale predelicka bezi volne, takze 62 dava
- * presne 496 us na bit; na realnem cipu mel signal 514 us a prijem selhaval.
- * Pri mereni fungovalo 63 - 66, selhalo 62 a 67. */
+/* Sample period in us. Nominally 62.5, but the prescaler runs freely, so 62 gives
+ * exactly 496 us per bit; on a real chip the signal had 514 us and reception failed.
+ * In measurements 63 - 66 worked, 62 and 67 failed. */
 #define TIMER_READ_NTICKS 64
-#define TIMER_WRITE_HALF_NTICKS 250 /* x2 = 500 uS drzi vysilaci strana bit (tady nevyuzito) */
+#define TIMER_WRITE_HALF_NTICKS 250 /* x2 = 500 uS is how long the transmitting side holds a bit (not used here) */
 
-; RX pin - po resetu je pin automaticky vstup, DDR neni treba nastavovat
+; RX pin - the pin is an input after reset, no need to set DDR
 #define RH_ASK_RX_PIN PINB
 #define RH_ASK_RX_BIT PB2
 
@@ -132,8 +132,8 @@
     cbi _SFR_IO_ADDR(PORTB), PB1 ; DEBUG LED
 .endm
 
-; casovana sekvence dle datasheetu: nastavit WDCE+WDE a do 4 cyklu zapsat 0
-; pouziva TMP1 a ZERO
+; timed sequence per the datasheet: set WDCE+WDE and write 0 within 4 cycles
+; uses TMP1 and ZERO
 .macro DISABLE_WATCHDOG
     wdr
     in TMP1, _SFR_IO_ADDR(WDTCSR)
@@ -143,44 +143,44 @@
 .endm
 
 main:
-    rjmp start          ; rjmp dosahne diky wrap-around pres celou 8K flash
+    rjmp start          ; rjmp reaches thanks to wrap-around over the whole 8K flash
 
 ; --------------- MAIN ---------------
 
 .org BOOTLOADER_START
 
-; ------------------------------ TABULKA SKOKU -------------------------------
-; Pevne vstupni body pro aplikaci (viz bootloader_api.h). Poradi se nesmi
-; menit, nove polozky pridavat jen na konec. Kazda polozka je jedno slovo.
-    rjmp start          ; +0  0x1D00  spusteni bootloaderu
-    rjmp api_ir_init    ; +1  0x1D02  priprava detekce zavadece
-    rjmp api_ir_sample  ; +2  0x1D04  zpracovani jednoho vzorku
+; ------------------------------- JUMP TABLE --------------------------------
+; Fixed entry points for the application (see bootloader_api.h). The order must not
+; change, add new entries only at the end. Each entry is one word.
+    rjmp start          ; +0  0x1D00  start the bootloader
+    rjmp api_ir_init    ; +1  0x1D02  set up launch message detection
+    rjmp api_ir_sample  ; +2  0x1D04  process one sample
 
 start:
     wdr
 
     clr ZERO
 
-    out _SFR_IO_ADDR(MCUSR), ZERO   ; smazat priznaky resetu (nutne pred vypnutim WDT)
+    out _SFR_IO_ADDR(MCUSR), ZERO   ; clear reset flags (required before disabling the WDT)
 
     DISABLE_WATCHDOG
 
-    ; Timer1 mohla aplikace pouzivat pro detekci zavadece; do noveho programu
-    ; se skace bez resetu, proto ho zastavime a zakazeme jeho preruseni
+    ; The application may have used Timer1 for launch message detection; the new
+    ; program is entered without a reset, so stop it and disable its interrupts
     out _SFR_IO_ADDR(TIMSK1), ZERO
     out _SFR_IO_ADDR(TCCR1B), ZERO
 
-    ldi r16, hi8(RAMEND)            ; inicializace zasobniku
+    ldi r16, hi8(RAMEND)            ; stack initialization
     out _SFR_IO_ADDR(SPH), r16
     ldi r16, lo8(RAMEND)
     out _SFR_IO_ADDR(SPL), r16
 
     cli
 
-    sbi _SFR_IO_ADDR(DDRB), 1           ; debug LED dioda - vystup
+    sbi _SFR_IO_ADDR(DDRB), 1           ; debug LED - output
 
-; uvodni zablikani (2x dlouhy zablesk + dve kratka bliknuti, asi 1.5 s)
-; failed_delay pouziva a neobnovuje r18, r19, r20 - tady to jeste nevadi
+; startup blinking (2x long flash + two short blinks, about 1.5 s)
+; failed_delay uses and does not restore r18, r19, r20 - not a problem here yet
     ldi TMP1, 2
 start_blinker:
     DEBUG_LED_ON
@@ -207,55 +207,55 @@ start_blinker:
     dec TMP1
     brne start_blinker
 
-    DEBUG_LED_ON                        ; debug LED dioda - prijem bezi
+    DEBUG_LED_ON                        ; debug LED - reception running
 
-; inicializace timeru 0 - normal mode, pouze pocitani 0-255, bez preruseni
+; timer 0 initialization - normal mode, only counting 0-255, no interrupts
     ldi TMP1, TIMER_PRESCALER
     out _SFR_IO_ADDR(TCCR0A), ZERO
     out _SFR_IO_ADDR(TIMSK0), ZERO
     out _SFR_IO_ADDR(OCR0A),  ZERO
-    out _SFR_IO_ADDR(TCCR0B), TMP1      ; prescaler - delicka; timto se timer spusti
+    out _SFR_IO_ADDR(TCCR0B), TMP1      ; prescaler; this starts the timer
     RESET_TIMER
 
-    clr RX_PAGES_REMAIN                 ; stranek k zapsani - nastavi se prvni strankou
+    clr RX_PAGES_REMAIN                 ; pages to write - set by the first page
 main_loop:
-    rcall receive_data                  ; nacteme a zapiseme dalsi stranku
+    rcall receive_data                  ; receive and write the next page
     rjmp main_loop
 
-; ----------------------------- CTENI bez preruseni -----------------------------
-; Cteme stav RX pinu kazdych 64 uS (viz TIMER_READ_NTICKS) - aktivne cekame, az prijde cas,
-; protoze kod bezi v bootloaderu a pouziti preruseni je problematicke
-; (bude ho chtit uzivatel).
+; ----------------------------- READING without interrupts -----------------------------
+; We read the RX pin every 64 uS (see TIMER_READ_NTICKS) - busy-waiting for the time,
+; because the code runs in the bootloader and using interrupts is problematic
+; (the user program will want them).
 ;
-; T flag = _rxActive: 0 = hledame START symbol, 1 = prijimame zpravu.
+; T flag = _rxActive: 0 = searching for the START symbol, 1 = receiving a message.
 ;
-; RX_BUF_LEN slouzi jako stav prijmu zpravy:
-;   0xFF   -> cekame 1. byte hlavicky (ZH - horni byte adresy stranky)
-;   0xFE   -> cekame 2. byte hlavicky (ZL - dolni byte adresy stranky)
-;   0xFD   -> cekame 3. byte hlavicky (index zpravy, klesa k 1)
-;   65 - 2 -> datove byty stranky (64 bytu)
+; RX_BUF_LEN serves as the message reception state:
+;   0xFF   -> waiting for header byte 1 (ZH - high byte of the page address)
+;   0xFE   -> waiting for header byte 2 (ZL - low byte of the page address)
+;   0xFD   -> waiting for header byte 3 (message index, decreasing to 1)
+;   65 - 2 -> page data bytes (64 bytes)
 ;   1      -> CRC byte
 ;
-; Navrat: po uspesnem prijmu a zapisu jedne kompletni stranky, nebo po
-; zahozeni vadne / neocekavane zpravy - volajici v obou pripadech vola
-; receive_data znovu.
-; Pri timeoutu rozepsaneho prenosu se skace na failed (bez navratu), po
-; posledni strance se skace primo do nahraneho programu.
+; Returns: after successfully receiving and writing one complete page, or after
+; dropping a bad / unexpected message - in both cases the caller calls
+; receive_data again.
+; On timeout of a transfer in progress it jumps to failed (no return), after the
+; last page it jumps directly into the uploaded program.
 
-; konstanty softwarove PLL - hodnoty z RadioHead RH_ASK
-#define RH_ASK_RAMP_TRANSITION 80   /* polovina rampy */
-#define RH_ASK_RX_RAMP_LEN 160      /* delka rampy = 8 vzorku po 20 */
-#define RH_ASK_RAMP_INC 20          /* zakladni krok rampy na jeden vzorek */
-#define RH_ASK_RAMP_ADJUST 9        /* korekce rampy pri detekovane hrane */
+; software PLL constants - values from RadioHead RH_ASK
+#define RH_ASK_RAMP_TRANSITION 80   /* half of the ramp */
+#define RH_ASK_RX_RAMP_LEN 160      /* ramp length = 8 samples of 20 */
+#define RH_ASK_RAMP_INC 20          /* basic ramp step per sample */
+#define RH_ASK_RAMP_ADJUST 9        /* ramp correction on a detected edge */
 
 ; ------------------------------------------------
 ; RECEIVE DATA
-; r24 pouzivame jako temp pro ulozeni aktualniho stavu pinu
-; r25 pomocny pouzivame pro rekonstrukci bytu ze dvou 4bitovych nibblu
+; r24 is used as a temporary for the current pin state
+; r25 is a helper used to rebuild a byte from two 4-bit nibbles
 receive_data:
     clr RX_INTEGRATOR
     clr RX_PLL_RAMP
-    clr RX_BITS_LOW                     ; at stare bity nevytvori falesny START
+    clr RX_BITS_LOW                     ; so that old bits do not create a false START
     clr RX_BITS_HIGH
     in RX_LAST_PIN_STATE, _SFR_IO_ADDR(RH_ASK_RX_PIN)
     clt                                 ; T = _rxActive = false
@@ -267,191 +267,191 @@ wait_for_next_read_timer_tick:
 
     RESET_TIMER
 
-    in r24, _SFR_IO_ADDR(RH_ASK_RX_PIN) ; aktualni stav PINu
+    in r24, _SFR_IO_ADDR(RH_ASK_RX_PIN) ; current PIN state
     sbrc r24, RH_ASK_RX_BIT
-    inc RX_INTEGRATOR                   ; hlasovani o hodnote bitu
+    inc RX_INTEGRATOR                   ; vote on the bit value
 
 if_edge_change:
-        eor RX_LAST_PIN_STATE, r24      ; nenulovy RX bit = zmena stavu pinu
+        eor RX_LAST_PIN_STATE, r24      ; nonzero RX bit = pin state changed
         sbrs RX_LAST_PIN_STATE, RH_ASK_RX_BIT
         rjmp always_inc_pll
     edge_change_detected: ; (rxSample != _rxLastSample)
-        ; hrana prisla drive/pozdeji, nez cekame - dorovname rampu;
-        ; spolu s +20 nize: retard = +11, advance = +29 (jako v RH_ASK)
+        ; the edge came earlier/later than expected - adjust the ramp;
+        ; together with +20 below: retard = +11, advance = +29 (as in RH_ASK)
         cpi RX_PLL_RAMP, RH_ASK_RAMP_TRANSITION
         brlo pll_retard
     pll_advance:
-        subi RX_PLL_RAMP, -RH_ASK_RAMP_ADJUST ; pozor --x -> +x
+        subi RX_PLL_RAMP, -RH_ASK_RAMP_ADJUST ; note --x -> +x
         rjmp always_inc_pll
     pll_retard:
         subi RX_PLL_RAMP, RH_ASK_RAMP_ADJUST
 
-    always_inc_pll: ; zakladni krok rampy - nastane vzdy, +20
-        subi RX_PLL_RAMP, -RH_ASK_RAMP_INC ; pozor --x -> +x
+    always_inc_pll: ; basic ramp step - always happens, +20
+        subi RX_PLL_RAMP, -RH_ASK_RAMP_INC ; note --x -> +x
 edge_endif:
 
-    mov RX_LAST_PIN_STATE, r24 ; ulozime aktualni stav pinu pro pristi vzorek
+    mov RX_LAST_PIN_STATE, r24 ; store the current pin state for the next sample
 
 if_ramp:
     cpi RX_PLL_RAMP, RH_ASK_RX_RAMP_LEN
 if_ramp_not_finished:
     brlo wait_for_next_read_timer_tick
-if_ramp_finished: ; (_rxPllRamp >= RH_ASK_RX_RAMP_LEN) - mame cely bit
-    ; rxBits >>= 1 - v puvodni RH_ASK
-    ; my mame obracene nez v RH_ASK: rxBits <<= 1
+if_ramp_finished: ; (_rxPllRamp >= RH_ASK_RX_RAMP_LEN) - we have a whole bit
+    ; rxBits >>= 1 - in the original RH_ASK
+    ; we have it reversed compared to RH_ASK: rxBits <<= 1
     lsl RX_BITS_LOW
     rol RX_BITS_HIGH
 
-    cpi RX_INTEGRATOR, 5 ; if (_rxIntegrator >= 5) - vetsina z 8 vzorku byla 1
+    cpi RX_INTEGRATOR, 5 ; if (_rxIntegrator >= 5) - most of the 8 samples were 1
     brlo not_adding_one
-    ori RX_BITS_LOW, 0x01 ; nastavime nejnizsi bit - opacne nez v RH_ASK
+    ori RX_BITS_LOW, 0x01 ; set the lowest bit - opposite to RH_ASK
 not_adding_one:
     subi RX_PLL_RAMP, RH_ASK_RX_RAMP_LEN ; _rxPllRamp -= RH_ASK_RX_RAMP_LEN
-    clr RX_INTEGRATOR ; pripravime RX_INTEGRATOR na dalsi bitove hlasovani
+    clr RX_INTEGRATOR ; prepare RX_INTEGRATOR for the next bit vote
 
-    ; --- timeout rozepsaneho prenosu: pocitame prijate bity (2000 za sekundu) ---
-    ; bezi jen kdyz je flash rozepsana; citac se nuluje zapisem kazde stranky
-    ; (tst, adiw ani dec nemeni T flag)
+    ; --- timeout of a transfer in progress: count received bits (2000 per second) ---
+    ; runs only while flash is partially written; the counter is cleared by each page write
+    ; (none of tst, adiw, dec changes the T flag)
     tst RX_PAGES_REMAIN
     breq timeout_endif
     adiw RX_TIMEOUT_BITS, 1
     brne timeout_endif
     dec RX_TIMEOUT_CNT
     brne timeout_endif
-    rjmp failed         ; ocekavana stranka neprisla - vse smazat a zacit znovu
+    rjmp failed         ; the expected page did not arrive - erase everything and start over
 timeout_endif:
 
 if_rx_active:
-    brts rx_is_active ; tady nemuzeme skocit az na rx_is_not_active, protoze je moc daleko
+    brts rx_is_active ; we cannot branch straight to rx_is_not_active here, it is too far
     rjmp rx_is_not_active
     rx_is_active:
         dec RX_BITS_COUNT_REMAINS
         brne wait_for_next_read_timer_tick
-    all_12_bits_read: ; _rxBitCount == 12 - mame dva 6bitove symboly
+    all_12_bits_read: ; _rxBitCount == 12 - we have two 6-bit symbols
     ; uint8_t this_byte = (symbol_6to4(_rxBits & 0x3f)) << 4 | symbol_6to4(_rxBits >> 6);
 
-    andi RX_BITS_HIGH, 0xF ; vycistime srot z minula a ponechame jen 4 dolni bity
+    andi RX_BITS_HIGH, 0xF ; clear leftovers from before and keep only the 4 low bits
 
     mov r24, RX_BITS_LOW
-    andi r24, 0x3F ; nechame jen spodnich 6 bitu - pozdeji vyslany symbol
+    andi r24, 0x3F ; keep only the low 6 bits - the symbol sent later
 
     rcall code_to_nibble
-    sbrc r24, 4    ; 0x10 = neplatny symbol - zpravu hned zahodime
+    sbrc r24, 4    ; 0x10 = invalid symbol - drop the message right away
     rjmp rx_error
-    mov r25, r24   ; dolni nibble vysledneho bytu
+    mov r25, r24   ; low nibble of the resulting byte
 
-    ; posuneme horni dva bity RX_BITS_LOW do dolnich 2 bitu RX_BITS_HIGH
+    ; shift the top two bits of RX_BITS_LOW into the low 2 bits of RX_BITS_HIGH
     lsl RX_BITS_LOW
     rol RX_BITS_HIGH
     lsl RX_BITS_LOW
     rol RX_BITS_HIGH
 
-    mov r24, RX_BITS_HIGH ; drive vyslany symbol - horni nibble
+    mov r24, RX_BITS_HIGH ; the symbol sent earlier - high nibble
     rcall code_to_nibble
-    sbrc r24, 4    ; 0x10 = neplatny symbol - zpravu hned zahodime
+    sbrc r24, 4    ; 0x10 = invalid symbol - drop the message right away
     rjmp rx_error
     swap r24
-    or r25, r24 ; v r25 mame nyni kompletni rekonstruovany byte
+    or r25, r24 ; r25 now holds the complete rebuilt byte
 
     mov r24, r25
-    rcall calc_crc ; pricte byte do CRC; r24 je pak zase k dispozici
+    rcall calc_crc ; add the byte to the CRC; r24 is then free again
 
-    ; --- stavovy automat hlavicky podle RX_BUF_LEN (viz popis vyse) ---
-    cpi RX_BUF_LEN, 0xFF ; zatim jsme nic neprecetli - 1. byte hlavicky
+    ; --- header state machine driven by RX_BUF_LEN (see description above) ---
+    cpi RX_BUF_LEN, 0xFF ; nothing read yet - header byte 1
     brne after_header_1
-    mov ZH, r25          ; horni byte adresy stranky
-    rjmp continue_next_byte ; dekrementuje i RX_BUF_LEN
+    mov ZH, r25          ; high byte of the page address
+    rjmp continue_next_byte ; also decrements RX_BUF_LEN
 
 after_header_1:
-    cpi RX_BUF_LEN, 0xFE ; je to druhy byte hlavicky?
+    cpi RX_BUF_LEN, 0xFE ; is it the second header byte?
     brne after_header_Z
-    mov ZL, r25          ; dolni byte adresy stranky
-    ; kontrola adresy: zarovnana na stranku a pod bootloaderem
+    mov ZL, r25          ; low byte of the page address
+    ; address check: page aligned and below the bootloader
     andi r25, SPM_PAGE_LEN - 1
     brne goto_rx_error
-    mov r24, ZH          ; ZH bez priznaku prvni zpravy (r24 je tu volny)
+    mov r24, ZH          ; ZH without the first message flag (r24 is free here)
     andi r24, ~(1 << FIRST_MSG_BIT) & 0xFF
     cpi r24, hi8(BOOTLOADER_START)
     brsh goto_rx_error
-    rjmp continue_next_byte ; dekrementuje i RX_BUF_LEN
+    rjmp continue_next_byte ; also decrements RX_BUF_LEN
 
 after_header_Z:
-    cpi RX_BUF_LEN, 0xFD ; je to treti byte hlavicky - index zpravy?
+    cpi RX_BUF_LEN, 0xFD ; is it the third header byte - the message index?
     brne after_header_done
 
-    tst r25              ; index 0 je neplatny (posledni stranka ma index 1)
+    tst r25              ; index 0 is invalid (the last page has index 1)
     breq goto_rx_error
 
-    ; index si jen zapamatujeme - vyhodnoti se az po overeni CRC
-    ; (message_is_correct), hlavicka zatim neni duveryhodna. I zpravu
-    ; s neocekavanym indexem docteme celou, at zustaneme v synchronizaci
-    ; a jeji data nevytvori falesny START symbol.
+    ; only remember the index - it is evaluated after the CRC check
+    ; (message_is_correct), the header is not trustworthy yet. Even a message
+    ; with an unexpected index is read to the end, so that we stay in sync
+    ; and its data does not create a false START symbol.
     mov RX_MSG_INDEX, r25
-    ldi RX_BUF_LEN, 66 ; 64 bytu stranka + 1 CRC + 1 protoze se za chvili odecte
+    ldi RX_BUF_LEN, 66 ; 64 bytes page + 1 CRC + 1 because it is decremented in a moment
     rjmp continue_next_byte
 goto_rx_error:
-    rjmp rx_error        ; vadna hlavicka
+    rjmp rx_error        ; bad header
 
-after_header_done:                        ; hlavicka je kompletni - datove byty stranky
-    sbrc RX_BUF_LEN, 0                    ; lichy citac (65, 63, ...) = prvni byte wordu
+after_header_done:                        ; header is complete - page data bytes
+    sbrc RX_BUF_LEN, 0                    ; odd counter (65, 63, ...) = first byte of a word
     rjmp not_word_aligned_have_first_byte
-    mov SPM_WORD_HIGH, r25                ; mame kompletni word - ulozime ho
-    ldi r25, (1 << SPMEN)                 ; SPM: zapis wordu do temp bufferu stranky
+    mov SPM_WORD_HIGH, r25                ; we have a complete word - store it
+    ldi r25, (1 << SPMEN)                 ; SPM: write the word into the temporary page buffer
     out _SFR_IO_ADDR(SPMCSR), r25
-    spm                                   ; slovo v bufferu vybiraji bity Z[5:1]
+    spm                                   ; bits Z[5:1] select the word in the buffer
     rjmp prepare_read_next_data_byte
 not_word_aligned_have_first_byte:
     mov SPM_WORD_LOW, r25
 prepare_read_next_data_byte:
-    adiw ZL, 1                            ; posuneme Z na dalsi byte ve strance
-    ; pozn.: touto cestou projde i CRC byte (RX_BUF_LEN == 1, lichy) - zapise
-    ; se neskodne jen do SPM_WORD_LOW; Z je pak zacatek stranky + 65
+    adiw ZL, 1                            ; advance Z to the next byte in the page
+    ; note: the CRC byte (RX_BUF_LEN == 1, odd) also passes here - it is
+    ; harmlessly written only to SPM_WORD_LOW; Z is then page start + 65
 continue_next_byte:
     dec RX_BUF_LEN
     breq buffer_is_completely_read
-    ldi RX_BITS_COUNT_REMAINS, 12         ; dalsi byte = dalsich 12 bitu
+    ldi RX_BITS_COUNT_REMAINS, 12         ; next byte = next 12 bits
     rjmp wait_for_next_read_timer_tick
 buffer_is_completely_read:
-    tst CRC ; po zapocitani prijateho CRC bytu musi byt CRC = 0
+    tst CRC ; after including the received CRC byte the CRC must be 0
     breq message_is_correct
 
 rx_error:
-    ; Vadna nebo neocekavana zprava - tise ji zahodime, vysilac ji zopakuje.
-    ; Docasny buffer stranky muze byt (castecne) naplneny a kazde slovo v nem
-    ; jde zapsat jen jednou - pred dalsim pokusem ho musime vycistit.
+    ; Bad or unexpected message - silently drop it, the transmitter will repeat it.
+    ; The temporary page buffer may be (partially) filled and each word in it
+    ; can be written only once - it must be cleared before the next attempt.
     ldi TMP1, (1 << CTPB) | (1 << SPMEN)
     out _SFR_IO_ADDR(SPMCSR), TMP1
     spm
-    ret ; zpet do main_loop - receive_data zacne znovu hledat START symbol
+    ret ; back to main_loop - receive_data starts searching for the START symbol again
 
 failed:
-    ; Timeout rozepsaneho prenosu - program ve flashi je nekompletni.
-    ; Smazeme celou aplikacni cast (od stranky 0 az k bootloaderu) a nechame
-    ; jen bootloader, at to zkusi znovu. Po resetu CPU "projde" smazanou
-    ; flashi (0xFFFF) az k bootloaderu.
+    ; Timeout of a transfer in progress - the program in flash is incomplete.
+    ; Erase the whole application part (from page 0 up to the bootloader) and keep
+    ; only the bootloader so it can try again. After reset the CPU "walks" through
+    ; the erased flash (0xFFFF) to the bootloader.
     clr ZL
     clr ZH
-    cli                             ; uz by melo byt - pro jistotu
+    cli                             ; should already be the case - just to be sure
 
 clean_failed_program:
     DEBUG_LED_ON
 
-    rcall failed_delay              ; blikame, at je selhani videt
+    rcall failed_delay              ; blink so that the failure is visible
 
-    ldi TMP1, (1 << PGERS) | (1 << SPMEN) ; smaz stranku na adrese Z
+    ldi TMP1, (1 << PGERS) | (1 << SPMEN) ; erase the page at address Z
     out _SFR_IO_ADDR(SPMCSR), TMP1
     spm
-    rcall wait_for_flash            ; pouziva a neobnovuje TMP1 (r24)
+    rcall wait_for_flash            ; uses and does not restore TMP1 (r24)
 
     DEBUG_LED_OFF
 
     ldi TMP1, SPM_PAGE_LEN
     add ZL, TMP1
-    adc ZH, ZERO                    ; Z = dalsi stranka
-    cpi ZH, hi8(BOOTLOADER_START)   ; tady uz sedi bootloader, tam nesmime zapisovat
+    adc ZH, ZERO                    ; Z = next page
+    cpi ZH, hi8(BOOTLOADER_START)   ; the bootloader sits here, we must not write there
     brlo clean_failed_program
 
-    ; mame smazano - nasadime watchdog a pockame si na RESET (za ~2 s)
+    ; erased - arm the watchdog and wait for the RESET (in ~2 s)
     ldi TMP1, (1 << WDCE) | (1 << WDE)
     ldi TMP2, (1 << WDE) | (1 << WDP2) | (1 << WDP1) | (1 << WDP0)
     out _SFR_IO_ADDR(WDTCSR), TMP1
@@ -459,12 +459,12 @@ clean_failed_program:
     wdr
 
 wait_for_watchdog_reset:
-    ; nekonecna smycka; POZOR: "rjmp ." tento avr-as prelozi jako skok
-    ; na NASLEDUJICI instrukci, proto je nutny label
+    ; infinite loop; WARNING: this avr-as assembles "rjmp ." as a jump
+    ; to the FOLLOWING instruction, so a label is required
     rjmp wait_for_watchdog_reset
 
-; zpozdeni cca 50 ms pri 8 MHz
-; pouziva a neobnovuje r18, r19, r20
+; delay of approx. 50 ms at 8 MHz
+; uses and does not restore r18, r19, r20
 failed_delay:
     ldi  r18, 3
     ldi  r19, 8
@@ -478,102 +478,102 @@ failed_delay_L1:
     brne failed_delay_L1
     ret
 
-message_is_correct: ; zapiseme pripravenou stranku do flash
+message_is_correct: ; write the prepared page to flash
     clt ; _rxActive = false
-    ; Z je nyni zacatek stranky + 65 (64 datovych bytu + CRC byte),
-    ; vratime ho na zacatek stranky (sbiw umi odecist max 63)
+    ; Z is now page start + 65 (64 data bytes + CRC byte),
+    ; move it back to the page start (sbiw can subtract at most 63)
     sbiw ZL, 63
     sbiw ZL, 2
 
-    ; kazda zprava se spravnym CRC (i opakovana) prepne LED - je videt, ze
-    ; data prichazeji; zapis 1 do PINx preklopi vystup
+    ; every message with a correct CRC (repeated ones too) toggles the LED - shows that
+    ; data is arriving; writing 1 to PINx toggles the output
     sbi _SFR_IO_ADDR(PINB), PB1
 
-    ; CRC sedi - teprve ted verime hlavicce a rozhodneme, jestli zpravu chceme
+    ; CRC matches - only now we trust the header and decide whether we want the message
     tst RX_PAGES_REMAIN
     brne expect_next_message
-    ; prenos jeste nezacal: bereme jen zpravu s priznakem prvni zpravy
+    ; transfer not started yet: accept only a message with the first message flag
     sbrs ZH, FIRST_MSG_BIT
     rjmp rx_error
     rjmp message_accepted
 expect_next_message:
-    ; prenos bezi: bereme jen ocekavany index, ostatni (duplikaty, jine kolo
-    ; opakovani vcetne znovu vyslane prvni zpravy) ignorujeme
+    ; transfer running: accept only the expected index, ignore the others (duplicates,
+    ; another repetition round including the re-sent first message)
     cp RX_PAGES_REMAIN, RX_MSG_INDEX
     breq message_accepted
     rjmp rx_error
 message_accepted:
-    andi ZH, ~(1 << FIRST_MSG_BIT) & 0xFF ; z adresy odstranime priznak
-    ; U prvni zpravy tim nastavime pocet stranek, u dalsich je hodnota stejna.
-    ; Od teto chvile je RX_PAGES_REMAIN != 0 = flash je rozepsana.
+    andi ZH, ~(1 << FIRST_MSG_BIT) & 0xFF ; remove the flag from the address
+    ; For the first message this sets the page count, for later ones the value is the same.
+    ; From now on RX_PAGES_REMAIN != 0 = flash is partially written.
     mov RX_PAGES_REMAIN, RX_MSG_INDEX
-    ; nova stranka = novy timeout
+    ; new page = new timeout
     clr RX_TIMEOUT_BITS
     clr r29
     ldi RX_TIMEOUT_CNT, RX_TIMEOUT_UNITS
 
-    ldi TMP1, (1 << PGERS) | (1 << SPMEN) ; smaz stranku
+    ldi TMP1, (1 << PGERS) | (1 << SPMEN) ; erase page
     out _SFR_IO_ADDR(SPMCSR), TMP1
     spm
     rcall wait_for_flash
 
-    ldi TMP1, (1 << PGWRT) | (1 << SPMEN) ; zapis temp buffer do stranky
+    ldi TMP1, (1 << PGWRT) | (1 << SPMEN) ; write the temporary buffer into the page
     out _SFR_IO_ADDR(SPMCSR), TMP1
     spm
     rcall wait_for_flash
 
     dec RX_PAGES_REMAIN
     breq bootloader_finished_properly
-    ret ; zpet do main_loop - pokracujeme dalsi zpravou
+    ret ; back to main_loop - continue with the next message
 
-; aktivni cekani, az flash dokonci probihajici SPM operaci
-; pouziva a neobnovuje TMP1 (r24)
+; busy-wait until flash finishes the current SPM operation
+; uses and does not restore TMP1 (r24)
 wait_for_flash:
     in TMP1, _SFR_IO_ADDR(SPMCSR)
-    sbrc TMP1, SPMEN ; je SPMEN porad 1?
+    sbrc TMP1, SPMEN ; is SPMEN still 1?
     rjmp wait_for_flash
     ret
 
 bootloader_finished_properly:
-    ; A konec damy a panove, loucime se a odchazime do nacteneho programu
+    ; And that is the end, ladies and gentlemen, we say goodbye and leave for the loaded program
     ldi  ZL, 0
     ldi  ZH, 0
-    ijmp ; skok na adresu 0 - sbohem, zase nekdy
+    ijmp ; jump to address 0 - farewell, until next time
 
 rx_is_not_active:
-    ; dokud jsme jen tady, muzeme se jeste vratit do puvodniho kodu -
-    ; do flash zatim nebylo zasazeno; cekame, az poslednich 12 prijatych
-    ; bitu utvori START symbol
+    ; while we are only here, we can still return to the original code -
+    ; flash has not been touched yet; wait until the last 12 received
+    ; bits form the START symbol
     cpi RX_BITS_LOW, lo8(START_SYMBOL) ; 'U'
-    brne endif_ramp ; zatim nemame - wait_for_next_read_timer_tick je pro brne daleko
+    brne endif_ramp ; not yet - wait_for_next_read_timer_tick is too far for brne
 
     cpi RX_BITS_HIGH, hi8(START_SYMBOL) ; 'F'
-    brne endif_ramp ; zatim nemame - wait_for_next_read_timer_tick je pro brne daleko
+    brne endif_ramp ; not yet - wait_for_next_read_timer_tick is too far for brne
 
-    ; hura aktivujeme cteni, ale uz neni cesty zpet
+    ; hooray, activate reading, but there is no way back now
     set_active_state:
-        set ; nastavime T bit -> _rxActive = true
-        clr CRC ; pripravime si CRC pro zpravu
+        set ; set the T bit -> _rxActive = true
+        clr CRC ; prepare the CRC for the message
         ldi RX_BITS_COUNT_REMAINS, 12
-        ldi RX_BUF_LEN, 0xFF ; stav: cekame 1. byte hlavicky (ZH)
+        ldi RX_BUF_LEN, 0xFF ; state: waiting for header byte 1 (ZH)
 
 endif_ramp:
     rjmp wait_for_next_read_timer_tick
 
 ; ----------------------------------------------------------------------------
-; CODE_TO_NIBBLE - prevod 6bitoveho symbolu v r24 na 4bitovy nibble v r24
+; CODE_TO_NIBBLE - converts the 6-bit symbol in r24 to a 4-bit nibble in r24
 ;
-; Tabulka nibbles je vzestupne serazena a toho hledani vyuziva:
-; cp nastavi C, kdyz je polozka < hledany kod, a inc C nemeni - brlo tedy
-; pokracuje jen dokud jsme hledany kod jeste nemohli minout. Jakmile
-; polozka hledany kod preskoci (nejpozdeji zarazka 0xFF), vratime 0x10.
-; Volajici neplatny symbol (bit 4 vysledku) hned vyhodnoti jako chybu.
+; The nibbles table is sorted in ascending order and the search relies on it:
+; cp sets C when the entry is < the searched code, and inc does not change C - so brlo
+; continues only while we cannot have passed the searched code yet. As soon as
+; an entry skips past the code (at the latest the 0xFF sentinel), return 0x10.
+; The caller treats an invalid symbol (bit 4 of the result) as an error right away.
 ;
-; r23 (CRC) a r25 se docasne pouzivaji, proto je ulozime; Z drzi adresu
-; pro SPM, takze ho musime ulozit take.
+; r23 (CRC) and r25 are used temporarily, so save them; Z holds the address
+; for SPM, so it must be saved too.
 code_to_nibble:
-    push r23 ; tohle by slo optimalizovat vhodnou volbou registru
-    push r25 ; tohle by slo optimalizovat vhodnou volbou registru
+    push r23 ; this could be optimized by a suitable choice of registers
+    push r25 ; this could be optimized by a suitable choice of registers
     push ZL
     push ZH
     ldi ZL, lo8(nibbles)
@@ -582,11 +582,11 @@ code_to_nibble:
 
 code_to_nibble_search:
     lpm r25, z+
-    cp r25, r24                ; C = (polozka < hledany kod); breq/inc C nemeni
+    cp r25, r24                ; C = (entry < searched code); breq/inc do not change C
     breq nibble_found
     inc r23
-    brlo code_to_nibble_search ; hledame dal, dokud jsme kod nemohli minout
-    ldi r23, 0x10              ; kod v tabulce neni - vratime neplatnou hodnotu
+    brlo code_to_nibble_search ; keep searching while we cannot have passed the code
+    ldi r23, 0x10              ; code not in the table - return an invalid value
 nibble_found:
     mov r24, r23
     pop ZH
@@ -596,20 +596,20 @@ nibble_found:
     ret
 
 ; ----------------------------------------------------------------------------
-; CALC_CRC - pricte byte v r24 do prubezneho CRC v r23
-; CRC-8/Maxim (Dallas 1-Wire), reflektovany polynom 0x8C.
-; Zprava se zapocitanym vlastnim CRC bytem musi dat vysledek 0.
+; CALC_CRC - adds the byte in r24 to the running CRC in r23
+; CRC-8/Maxim (Dallas 1-Wire), reflected polynomial 0x8C.
+; A message including its own CRC byte must give the result 0.
 calc_crc: ; (CRC, r24: data) -> CRC
     push    r18
     push    r19
     push    r25
     eor     CRC, r24
-    ldi     r25, 8          ; 8 bitu
-    ldi     r18, 0x8C       ; polynom
+    ldi     r25, 8          ; 8 bits
+    ldi     r18, 0x8C       ; polynomial
 calc_crc_loop:
     mov     r19, CRC
     lsr     CRC
-    sbrc    r19, 0          ; byl nejnizsi bit 1?
+    sbrc    r19, 0          ; was the lowest bit 1?
     eor     CRC, r18
     dec     r25
     brne    calc_crc_loop
@@ -619,42 +619,42 @@ calc_crc_loop:
     ret
 
 ; ============================================================================
-; DETEKCE ZAVADECE - volana z aplikace pres tabulku skoku
+; LAUNCH MESSAGE DETECTION - called from the application via the jump table
 ;
-; Zavadec: preambule, START symbol, 0xFF 0xB0 0x07 0x53 (posledni byte je CRC).
-; Bezici bootloader takovou zpravu zahodi (adresa 0xFFB0 je neplatna).
-; Bajty se nedekoduji, porovnavaji se primo 12bitove dvojice symbolu.
+; Launch message: preamble, START symbol, 0xFF 0xB0 0x07 0x53 (the last byte is CRC).
+; A running bootloader drops such a message (address 0xFFB0 is invalid).
+; The bytes are not decoded, the 12-bit symbol pairs are compared directly.
 ;
-; Funkce dodrzuji volaci konvenci avr-gcc: nepouzivaji ZERO ani jine registry
-; bootloaderu a meni jen r18-r23, r24, r26, r27, r30, r31 a SREG. RAM pro stav
-; dodava aplikace - ukazatel v r25:r24.
+; The functions follow the avr-gcc calling convention: they use neither ZERO nor other
+; bootloader registers and change only r18-r23, r24, r26, r27, r30, r31 and SREG. The
+; application supplies the RAM for the state - pointer in r25:r24.
 ; ============================================================================
 
-; polozky stavu (IR_STATE_SIZE musi odpovidat bootloader_api.h)
+; state fields (IR_STATE_SIZE must match bootloader_api.h)
 #define IR_BITS_LOW 0
 #define IR_BITS_HIGH 1
-#define IR_LAST 2               /* minuly vzorek */
+#define IR_LAST 2               /* previous sample */
 #define IR_INTEGRATOR 3
 #define IR_RAMP 4
-#define IR_COUNT 5              /* zbyva bitu do konce 12bitove dvojice */
-#define IR_WORD 6               /* 0 = hledame START, jinak cislo dvojice */
+#define IR_COUNT 5              /* bits left until the end of the 12-bit pair */
+#define IR_WORD 6               /* 0 = searching for START, otherwise pair number */
 #define IR_STATE_SIZE 7
 
 #define IR_LAUNCH_WORDS 4
-#define IR_SAMPLE_TICKS 512     /* 64 us, stejne jako TIMER_READ_NTICKS */
+#define IR_SAMPLE_TICKS 512     /* 64 us, same as TIMER_READ_NTICKS */
 
-; void api_ir_init(state) - vynuluje stav, nastavi PB2 jako vstup a spusti
-; Timer1 (CTC, preruseni TIM1_COMPA). Preruseni povoli az aplikace (sei).
+; void api_ir_init(state) - zeroes the state, sets PB2 as input and starts
+; Timer1 (CTC, TIM1_COMPA interrupt). The application enables interrupts itself (sei).
 api_ir_init:
     movw r30, r24
     ldi r18, IR_STATE_SIZE
 api_ir_clear:
-    st Z+, r1                   ; r1 je v C vzdy 0
+    st Z+, r1                   ; r1 is always 0 in C
     dec r18
     brne api_ir_clear
     cbi _SFR_IO_ADDR(DDRB), RH_ASK_RX_BIT
     out _SFR_IO_ADDR(TCCR1A), r1
-    ldi r18, hi8(IR_SAMPLE_TICKS - 1)   ; 16bit registr: nejdriv horni byte
+    ldi r18, hi8(IR_SAMPLE_TICKS - 1)   ; 16-bit register: high byte first
     out _SFR_IO_ADDR(OCR1AH), r18
     ldi r18, lo8(IR_SAMPLE_TICKS - 1)
     out _SFR_IO_ADDR(OCR1AL), r18
@@ -666,8 +666,8 @@ api_ir_clear:
     out _SFR_IO_ADDR(TIMSK1), r18
     ret
 
-; uint8_t api_ir_sample(state) - precte RX pin a posune prijem o jeden vzorek.
-; Vraci 1 po prijeti celeho zavadece, jinak 0. Stejna PLL jako v receive_data.
+; uint8_t api_ir_sample(state) - reads the RX pin and advances reception by one sample.
+; Returns 1 after the whole launch message is received, otherwise 0. Same PLL as in receive_data.
 api_ir_sample:
     movw r30, r24
     in r18, _SFR_IO_ADDR(RH_ASK_RX_PIN)
@@ -679,7 +679,7 @@ api_ir_sample:
     inc r19
     cp r18, r21
     breq api_ir_inc_pll
-    std Z+IR_LAST, r18          ; hrana - dorovname rampu
+    std Z+IR_LAST, r18          ; edge - adjust the ramp
     cpi r20, RH_ASK_RAMP_TRANSITION
     brlo api_ir_retard
     subi r20, -RH_ASK_RAMP_ADJUST
@@ -691,7 +691,7 @@ api_ir_inc_pll:
     cpi r20, RH_ASK_RX_RAMP_LEN
     brlo api_ir_bit_not_finished
 
-    ; mame cely bit
+    ; we have a whole bit
     subi r20, RH_ASK_RX_RAMP_LEN
     std Z+IR_RAMP, r20
     std Z+IR_INTEGRATOR, r1
@@ -713,7 +713,7 @@ api_ir_store_bits:
     brne api_ir_none
     cpi r23, hi8(START_SYMBOL)
     brne api_ir_none
-    ldi r20, 1                  ; START nalezen - cekame 1. dvojici
+    ldi r20, 1                  ; START found - waiting for pair 1
     rjmp api_ir_next_word
 
 api_ir_in_message:
@@ -721,9 +721,9 @@ api_ir_in_message:
     dec r21
     std Z+IR_COUNT, r21
     brne api_ir_none
-    andi r23, 0x0F              ; porovnavame jen poslednich 12 bitu
-    movw r26, r30               ; schovame ukazatel na stav, Z ted cte flash
-    ldi r30, lo8(launch_words - 2)  ; dvojice se cisluji od 1
+    andi r23, 0x0F              ; compare only the last 12 bits
+    movw r26, r30               ; save the state pointer, Z now reads flash
+    ldi r30, lo8(launch_words - 2)  ; pairs are numbered from 1
     ldi r31, hi8(launch_words - 2)
     mov r21, r20
     lsl r21
@@ -734,7 +734,7 @@ api_ir_in_message:
     movw r30, r26
     cp r22, r18
     cpc r23, r19
-    brne api_ir_restart         ; jina zprava - hledame dalsi START
+    brne api_ir_restart         ; a different message - search for the next START
     cpi r20, IR_LAUNCH_WORDS
     breq api_ir_found
     inc r20
@@ -758,12 +758,12 @@ api_ir_none:
     ldi r24, 0
     ret
 
-; kodovaci tabulka 4b -> 6b z RadioHead (symboly s vyvazenym poctem 0 a 1);
-; index v tabulce = dekodovany nibble, tabulka je vzestupne serazena
+; 4b -> 6b encoding table from RadioHead (symbols with a balanced count of 0s and 1s);
+; index in the table = decoded nibble, the table is sorted in ascending order
 nibbles:
     .byte 0xd, 0xe, 0x13, 0x15, 0x16, 0x19, 0x1a, 0x1c
-    .byte 0x23, 0x25, 0x26, 0x29, 0x2a, 0x2c, 0x32, 0x34, 0xFF ; 0xFF zarazka
+    .byte 0x23, 0x25, 0x26, 0x29, 0x2a, 0x2c, 0x32, 0x34, 0xFF ; 0xFF sentinel
 
-; zakodovane bajty zavadece 0xFF 0xB0 0x07 0x53
+; encoded bytes of the launch message 0xFF 0xB0 0x07 0x53
 launch_words:
     .word 0x0D34, 0x0A4D, 0x035C, 0x0655

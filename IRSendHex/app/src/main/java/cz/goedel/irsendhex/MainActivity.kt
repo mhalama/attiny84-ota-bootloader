@@ -176,7 +176,7 @@ private fun MainScreen(vm: MainViewModel, modifier: Modifier = Modifier) {
             )
 
             OutlinedButton(
-                // HEX soubory nemají ustálený MIME typ, proto se nefiltruje
+                // HEX files have no established MIME type, so nothing is filtered
                 onClick = { picker.launch(arrayOf("*/*")) },
                 enabled = !sending,
                 modifier = Modifier.fillMaxWidth(),
@@ -374,7 +374,7 @@ private fun SettingsForm(settings: Settings, enabled: Boolean, onChange: (Settin
             enabled = enabled,
         )
 
-        // dolní mez 10 ms: tak dlouho trvá zápis stránky v ATtiny
+        // lower limit 10 ms: that is how long a page write takes in the ATtiny
         Text(stringResource(R.string.gap, settings.gapMs))
         Slider(
             value = settings.gapMs.toFloat(),
@@ -383,7 +383,7 @@ private fun SettingsForm(settings: Settings, enabled: Boolean, onChange: (Settin
             enabled = enabled,
         )
 
-        // Kompenzace odchylky RC oscilátoru ATtiny, krok 5 µs
+        // Compensates for the ATtiny RC oscillator deviation, 5 µs step
         Text(stringResource(R.string.bit_length, settings.bitUs))
         Slider(
             value = settings.bitUs.toFloat(),

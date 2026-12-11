@@ -34,8 +34,8 @@ import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 
 /**
- * Foreground služba typu `connectedDevice`, která udržuje aplikaci, TCP socket server
- * i aktivní IR vysílání naživu i po vypnutí displeje (včetně PARTIAL_WAKE_LOCK a WifiLock).
+ * Foreground service of type `connectedDevice` that keeps the app, the TCP socket server
+ * and an active IR transmission alive after the screen turns off (with PARTIAL_WAKE_LOCK and WifiLock).
  */
 class IrForegroundService : Service() {
     private val controller: IrSessionController by inject()
@@ -89,11 +89,11 @@ class IrForegroundService : Service() {
             }
 
             else -> {
-                // StartForeground musí být zavoláno okamžitě po startForegroundService().
+                // StartForeground must be called immediately after startForegroundService().
                 enterForeground()
 
                 if (intent == null) {
-                    // Restart po zabití procesu systémem (START_STICKY): obnovit TCP server.
+                    // Restart after the system killed the process (START_STICKY): restore the TCP server.
                     controller.startSocketServerIfIdle()
                 }
 
@@ -356,9 +356,9 @@ class AndroidIrServiceController(
         try {
             ContextCompat.startForegroundService(context, IrForegroundService.startIntent(context))
         } catch (_: IllegalStateException) {
-            // Android 12+: ForegroundServiceStartNotAllowedException při spuštění z pozadí.
+            // Android 12+: ForegroundServiceStartNotAllowedException when started from the background.
         } catch (_: SecurityException) {
-            // Ochrana proti pádu při chybějícím FGS oprávnění.
+            // Protects against a crash when the FGS permission is missing.
         }
     }
 

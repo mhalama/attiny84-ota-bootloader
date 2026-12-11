@@ -1,2 +1,2 @@
-set(WIFI_SSID "nazev-site")
-set(WIFI_PASSWORD "heslo")
+set(WIFI_SSID "network-name")
+set(WIFI_PASSWORD "password")

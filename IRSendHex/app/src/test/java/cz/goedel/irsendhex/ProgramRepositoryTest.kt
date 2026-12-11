@@ -16,7 +16,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProgramRepositoryTest {
-    /** Skutečný výstup překladu attiny/blink/blink.c. */
+    /** Real compiler output of attiny/blink/blink.c. */
     private val blinkHex = listOf(
         ":1000000020C02FC02EC02DC02CC02BC02BC029C09B",
         ":1000100028C027C026C025C024C023C022C021C0BC",
@@ -42,7 +42,7 @@ class ProgramRepositoryTest {
         return ProgramRepository(ProgramDatabase(driver))
     }
 
-    /** Program o dvou stránkách s popisem začínajícím na dané adrese. */
+    /** A two-page program with a description starting at the given address. */
     private fun firmware(
         offset: Int,
         name: String = "test",

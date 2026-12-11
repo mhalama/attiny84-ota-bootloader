@@ -1,15 +1,15 @@
-// Pico 2 W jako sitovy AVR ISP programator pro ATtiny (protokol STK500v1).
+// Pico 2 W as a network AVR ISP programmer for ATtiny (STK500v1 protocol).
 //
 //   avrdude -c stk500v1 -p t85 -P net:<ip-pico>:4242 -U flash:w:firmware.hex:i
 //
-// Zapojeni (ATtiny MUSI byt napajeno 3V3, jinak pouzij prevodnik urovni):
+// Wiring (the ATtiny MUST be powered from 3V3, otherwise use a level shifter):
 //   Pico GP19 (MOSI) -> ATtiny MOSI/DI
 //   Pico GP16 (MISO) <- ATtiny MISO/DO
 //   Pico GP18 (SCK)  -> ATtiny SCK
 //   Pico GP17        -> ATtiny RESET
 //   3V3, GND
 //
-// POZOR: server nema autentizaci - kdokoli v siti muze cil preprogramovat.
+// WARNING: the server has no authentication - anyone on the network can reprogram the target.
 
 #include <stdio.h>
 #include <string.h>
@@ -22,22 +22,22 @@
 
 #define TCP_PORT         4242
 #define IDLE_TIMEOUT_MS  30000
-#define RX_SIZE          (TCP_WND + 1)   // TCP okno nikdy nepreteze buffer
+#define RX_SIZE          (TCP_WND + 1)   // the TCP window never overflows the buffer
 
-// Stav sdileny mezi lwIP callbacky a hlavni smyckou; hlavni smycka k nemu
-// pristupuje jen pod cyw43_arch_lwip_begin/end.
+// State shared between the lwIP callbacks and the main loop; the main loop accesses
+// it only under cyw43_arch_lwip_begin/end.
 static struct tcp_pcb *client;
 static uint8_t  rx[RX_SIZE];
 static size_t   rx_head, rx_tail;
-static uint32_t session;                // zmeni se pri kazdem (od)pojeni
+static uint32_t session;                // changes on every connect/disconnect
 static absolute_time_t last_rx;
 
 static uint8_t tx[600];
 static size_t  tx_len;
 
-// Odpoji aktualniho klienta a zmeni cislo relace, podle ktereho hlavni smycka
-// pozna, ze ma resetovat protokol. abort=true posle RST misto radneho zavreni.
-// Volat jen z lwIP callbacku nebo pod cyw43_arch_lwip_begin().
+// Disconnects the current client and changes the session number, by which the main loop
+// knows it should reset the protocol. abort=true sends RST instead of a proper close.
+// Call only from an lwIP callback or under cyw43_arch_lwip_begin().
 static void drop_client(bool abort) {
     if (!client) return;
     tcp_recv(client, NULL);
@@ -47,12 +47,12 @@ static void drop_client(bool abort) {
     session++;
 }
 
-// lwIP callback: prisla data (nebo p == NULL pri zavreni spojeni). Data se jen
-// zkopiruji do kruhoveho bufferu rx[]; zpracuje je hlavni smycka, protoze
-// programovani trva milisekundy a callback nesmi blokovat.
+// lwIP callback: data arrived (or p == NULL when the connection closes). The data is only
+// copied into the ring buffer rx[]; the main loop processes it, because
+// programming takes milliseconds and the callback must not block.
 static err_t on_recv(void *arg, struct tcp_pcb *pcb, struct pbuf *p, err_t err) {
     (void)arg; (void)pcb; (void)err;
-    if (!p) {                           // klient zavrel spojeni
+    if (!p) {                           // client closed the connection
         drop_client(false);
         return ERR_OK;
     }
@@ -63,23 +63,23 @@ static err_t on_recv(void *arg, struct tcp_pcb *pcb, struct pbuf *p, err_t err) 
             rx_head = (rx_head + 1) % RX_SIZE;
         }
     }
-    pbuf_free(p);                       // tcp_recved az po zpracovani
+    pbuf_free(p);                       // tcp_recved only after processing
     last_rx = get_absolute_time();
     return ERR_OK;
 }
 
-// lwIP callback: spojeni zaniklo chybou (RST, timeout).
+// lwIP callback: the connection ended with an error (RST, timeout).
 static void on_err(void *arg, err_t err) {
     (void)arg; (void)err;
-    client = NULL;                      // pcb uz uvolnilo lwIP
+    client = NULL;                      // lwIP has already freed the pcb
     session++;
 }
 
-// lwIP callback: nove spojeni. Obsluhuje se jen jeden klient, dalsi se odmitne.
+// lwIP callback: new connection. Only one client is served, others are rejected.
 static err_t on_accept(void *arg, struct tcp_pcb *newpcb, err_t err) {
     (void)arg;
     if (err != ERR_OK || !newpcb) return ERR_VAL;
-    if (client) {                       // jen jeden klient najednou
+    if (client) {                       // only one client at a time
         tcp_abort(newpcb);
         return ERR_ABRT;
     }
@@ -93,7 +93,7 @@ static err_t on_accept(void *arg, struct tcp_pcb *newpcb, err_t err) {
     return ERR_OK;
 }
 
-// Vypise na USB seriovy port prirazenou IP, masku, branu a prikaz pro avrdude.
+// Prints the assigned IP, netmask, gateway and the avrdude command to the USB serial port.
 static void print_ip(void) {
     char ip[16], mask[16], gw[16];
     cyw43_arch_lwip_begin();
@@ -101,11 +101,11 @@ static void print_ip(void) {
     ip4addr_ntoa_r(netif_ip4_netmask(netif_default), mask, sizeof mask);
     ip4addr_ntoa_r(netif_ip4_gw(netif_default), gw, sizeof gw);
     cyw43_arch_lwip_end();
-    printf("Prirazena IP: %s  maska: %s  brana: %s\n", ip, mask, gw);
+    printf("Assigned IP: %s  netmask: %s  gateway: %s\n", ip, mask, gw);
     printf("avrdude -c stk500v1 -p t85 -P net:%s:%d\n", ip, TCP_PORT);
 }
 
-// Otevre naslouchajici TCP socket na TCP_PORT. Vraci false pri chybe.
+// Opens a listening TCP socket on TCP_PORT. Returns false on error.
 static bool server_start(void) {
     bool ok = false;
     cyw43_arch_lwip_begin();
@@ -121,15 +121,15 @@ static bool server_start(void) {
     return ok;
 }
 
-// Vystup protokolu STK500: odpovedi se skladaji do tx[] a odeslou najednou.
+// STK500 protocol output: replies are collected in tx[] and sent at once.
 static void stk_write(const uint8_t *data, size_t len) {
     if (tx_len + len > sizeof tx) return;
     memcpy(tx + tx_len, data, len);
     tx_len += len;
 }
 
-// Odesle nahromadene odpovedi, pokud je stale pripojen tentyz klient
-// (my_session), jinak je zahodi.
+// Sends the collected replies if the same client (my_session) is still connected,
+// otherwise discards them.
 static void flush_tx(uint32_t my_session) {
     if (!tx_len) return;
     cyw43_arch_lwip_begin();
@@ -143,8 +143,8 @@ static void flush_tx(uint32_t my_session) {
     tx_len = 0;
 }
 
-// Pripoji se k Wi-Fi, spusti server a v nekonecne smycce predava prijate bajty
-// protokolu STK500, hlida necinnost klienta a vypisuje stav.
+// Connects to Wi-Fi, starts the server and in an endless loop passes received bytes to
+// the STK500 protocol, watches for client inactivity and prints the status.
 int main(void) {
     stdio_init_all();
     isp_init();
@@ -159,8 +159,8 @@ int main(void) {
                                               CYW43_AUTH_WPA2_AES_PSK, 15000)) {
         printf("Wi-Fi '%s': connect failed, retrying...\n", WIFI_SSID);
     }
-    // Uspora energie Wi-Fi cipu zdrzuje pakety az o 1 s; avrdude pak posila
-    // dotazy znovu a rozejde se s odpovedmi. Programator ji proto vypina.
+    // Wi-Fi chip power saving delays packets by up to 1 s; avrdude then resends its
+    // requests and gets out of step with the replies. The programmer therefore disables it.
     cyw43_wifi_pm(&cyw43_state, CYW43_NONE_PM);
 
     if (!server_start()) {
@@ -193,7 +193,7 @@ int main(void) {
         }
         cyw43_arch_lwip_end();
 
-        if (changed) {                  // novy nebo ukonceny klient
+        if (changed) {                  // new or finished client
             stk500_reset(&stk);
             tx_len = 0;
             cyw43_arch_gpio_put(CYW43_WL_GPIO_LED_PIN, client != NULL);
@@ -202,9 +202,9 @@ int main(void) {
             flush_tx(my_session);
         } else {
             if (time_reached(next_status)) {
-                // opakovane, aby IP videl i pozdeji pripojeny terminal
+                // repeatedly, so that a terminal connected later also sees the IP
                 print_ip();
-                printf("%s\n", client ? "(klient pripojen)" : "(cekam na klienta)");
+                printf("%s\n", client ? "(client connected)" : "(waiting for a client)");
                 next_status = make_timeout_time_ms(5000);
             }
             sleep_us(100);

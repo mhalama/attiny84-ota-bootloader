@@ -127,7 +127,7 @@ func App() templ.Component {
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
-				templ_7745c5c3_Err = code("$ nc <adresa-telefonu> 5555 < sensor.hex\nOK: Přijato <počet> B (<počet> stránek), odesílám přes IR...\nOK: Odesláno přes IR").Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = code("$ nc <adresa-telefonu> 5555 < sensor.hex\nOK: Received <počet> B (<počet> pages), sending over IR...\nOK: Sent over IR").Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}
@@ -265,7 +265,7 @@ func App() templ.Component {
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = Layout("Aplikace IRSendHex", "Aplikace pro Android, která IR vysílačem telefonu nahraje Intel HEX do ATtiny84. Umí přijmout soubor po síti.", "aplikace").Render(templ.WithChildren(ctx, templ_7745c5c3_Var2), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = Layout("cs", "app", "Aplikace IRSendHex", "Aplikace pro Android, která IR vysílačem telefonu nahraje Intel HEX do ATtiny84. Umí přijmout soubor po síti.").Render(templ.WithChildren(ctx, templ_7745c5c3_Var2), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

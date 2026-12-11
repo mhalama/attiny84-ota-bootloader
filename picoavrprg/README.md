@@ -1,45 +1,45 @@
 # picoavrprg
 
-Síťový AVR ISP programátor pro `avrdude` na Raspberry Pi Pico 2 W.
+Network AVR ISP programmer for `avrdude` on a Raspberry Pi Pico 2 W.
 
 ```
  PC (avrdude) --Wi-Fi/TCP--> Pico 2 W --ISP/SPI--> AVR (ATtiny84/85)
 ```
 
-| Soubor | Obsah |
+| File | Contents |
 |---|---|
-| `main.c` | Wi-Fi a TCP server programátoru |
-| `stk500.c/.h` | protokol STK500v1 (nezávislý na hardwaru) |
-| `isp.h`, `isp_pico.c` | AVR ISP přes SPI Pico |
-| `lwipopts.h` | konfigurace lwIP |
+| `main.c` | Wi-Fi and the programmer TCP server |
+| `stk500.c/.h` | STK500v1 protocol (hardware independent) |
+| `isp.h`, `isp_pico.c` | AVR ISP over the Pico SPI |
+| `lwipopts.h` | lwIP configuration |
 
-## Překlad a nahrání programátoru
+## Building and uploading the programmer
 
-Potřebuješ Pico SDK (výchozí cesta `~/pico/pico-sdk`, jinak proměnná
-`PICO_SDK_PATH`) a `arm-none-eabi-gcc`.
+You need the Pico SDK (default path `~/pico/pico-sdk`, otherwise the
+`PICO_SDK_PATH` variable) and `arm-none-eabi-gcc`.
 
 ```bash
-cp wifi.cmake.example wifi.cmake     # doplň SSID a heslo; soubor není v gitu
-make          # překlad -> build/picoavrprg.uf2
-make flash    # nahraje přes picotool a spustí
+cp wifi.cmake.example wifi.cmake     # fill in SSID and password; the file is not in git
+make          # build -> build/picoavrprg.uf2
+make flash    # uploads with picotool and starts it
 ```
 
-Další cíle: `make flash-uf2` (kopie na disk v BOOTSEL), `make reboot`, `make clean`.
+Other targets: `make flash-uf2` (copy to the drive in BOOTSEL), `make reboot`, `make clean`.
 
-Heslo k Wi-Fi je uložené ve výsledném firmwaru, `.uf2` proto nikomu nepředávej.
-Pico 2 W se připojuje jen k síti 2,4 GHz, kód předpokládá WPA2-PSK.
+The Wi-Fi password is stored in the resulting firmware, so do not give the `.uf2` to anyone.
+The Pico 2 W connects only to a 2.4 GHz network, the code assumes WPA2-PSK.
 
-IP adresu vypisuje programátor na USB sériový port:
+The programmer prints its IP address to the USB serial port:
 
 ```bash
 minicom -D /dev/ttyACM0 -b 115200
 ```
 
-Rychlost 1200 baud nepoužívej, restartuje Pico do bootloaderu.
+Do not use 1200 baud, it restarts the Pico into the bootloader.
 
-## Zapojení k cílovému čipu
+## Wiring to the target chip
 
-| Pico | Signál | ATtiny84 (DIP14) | ATtiny85 (DIP8) |
+| Pico | Signal | ATtiny84 (DIP14) | ATtiny85 (DIP8) |
 |---|---|---|---|
 | GP19 | MOSI | PA6, pin 7 | PB0, pin 5 |
 | GP16 | MISO | PA5, pin 8 | PB1, pin 6 |
@@ -48,20 +48,20 @@ Rychlost 1200 baud nepoužívej, restartuje Pico do bootloaderu.
 | 3V3 | VCC | pin 1 | pin 8 |
 | GND | GND | pin 14 | pin 4 |
 
-**Cíl napájej z 3V3.** Piny Pico nejsou určené pro 5 V.
+**Power the target from 3V3.** The Pico pins are not meant for 5 V.
 
-## Použití s avrdude
+## Use with avrdude
 
 ```bash
-avrdude -c stk500v1 -p t84 -P net:<ip>:4242                         # test spojení
-avrdude -c stk500v1 -p t84 -P net:<ip>:4242 -U flash:w:soubor.hex:i
+avrdude -c stk500v1 -p t84 -P net:<ip>:4242                         # connection test
+avrdude -c stk500v1 -p t84 -P net:<ip>:4242 -U flash:w:file.hex:i
 ```
 
-- SPI hodiny jsou 100 kHz (`ISP_SPI_HZ` v `isp_pico.c`). Musí být nižší než
-  čtvrtina hodin cíle.
-- Obsluhuje se jeden klient, po 30 s nečinnosti se odpojí.
-- LED svítí, když je klient připojený.
-- Mimo programování jsou piny k cíli ve vysoké impedanci.
+- The SPI clock is 100 kHz (`ISP_SPI_HZ` in `isp_pico.c`). It must be lower than
+  a quarter of the target clock.
+- One client is served; it is disconnected after 30 s of inactivity.
+- The LED is lit while a client is connected.
+- Outside programming, the pins to the target are in high impedance.
 
-**Server nemá žádné ověření.** Kdokoli, kdo se dostane na port 4242, může cíl
-přečíst i přepsat. Používej jen v důvěryhodné síti.
+**The server has no authentication.** Anyone who can reach port 4242 can both
+read and overwrite the target. Use it only on a trusted network.

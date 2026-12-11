@@ -10,33 +10,33 @@
 #define STK_NOSYNC      0x15
 #define CRC_EOP         0x20
 
-// Viz stk500.h.
+// See stk500.h.
 void stk500_init(stk500_t *s, stk_write_fn write) {
     memset(s, 0, sizeof *s);
     s->write = write;
 }
 
-// Viz stk500.h.
+// See stk500.h.
 void stk500_reset(stk500_t *s) {
     if (s->progmode) isp_leave();
     stk_write_fn w = s->write;
     stk500_init(s, w);
 }
 
-// Posle jeden bajt odpovedi.
+// Sends one reply byte.
 static void put(stk500_t *s, uint8_t b) { s->write(&b, 1); }
 
-// Posle odpoved ve tvaru INSYNC, data (n B), result.
+// Sends a reply of the form INSYNC, data (n B), result.
 static void reply(stk500_t *s, const uint8_t *data, size_t n, uint8_t result) {
     put(s, STK_INSYNC);
     if (n) s->write(data, n);
     put(s, result);
 }
-// Zkratky pro odpoved bez dat: uspech / neuspech.
+// Shorthands for a reply without data: success / failure.
 static void ok(stk500_t *s)   { reply(s, NULL, 0, STK_OK); }
 static void fail(stk500_t *s) { reply(s, NULL, 0, STK_FAILED); }
 
-// Celkova delka prikazu vcetne EOP; 0 = zatim nelze urcit; SIZE_MAX = neplatne.
+// Total command length including EOP; 0 = cannot be determined yet; SIZE_MAX = invalid.
 static size_t command_length(const stk500_t *s) {
     switch (s->buf[0]) {
     case 0x41: return 3;                    // GET_PARAMETER
@@ -55,23 +55,23 @@ static size_t command_length(const stk500_t *s) {
         size_t n = s->buf[1] << 8 | s->buf[2];
         return n <= STK_MAX_PAGE ? n + 5 : SIZE_MAX;
     }
-    default:   return 2;                    // prikaz bez parametru
+    default:   return 2;                    // command without parameters
     }
 }
 
-// Precte z cile jeden bajt flash; word = adresa slova, high = horni bajt.
+// Reads one flash byte from the target; word = word address, high = high byte.
 static uint8_t read_flash(uint16_t word, bool high) {
     return isp_cmd(high ? 0x28 : 0x20, word >> 8, word & 0xFF, 0);
 }
 
-// Zapise obsah strankoveho bufferu cile do stranky obsahujici adresu word.
+// Writes the target page buffer into the page containing address word.
 static void commit_page(uint16_t word) {
     isp_cmd(0x4C, word >> 8, word & 0xFF, 0);
     isp_wait_ready(5);
 }
 
-// Naplni strankovy buffer od aktualni adresy a zapise vsechny dotcene stranky.
-// Posune s->address za posledni zapsane slovo.
+// Fills the page buffer from the current address and writes all affected pages.
+// Advances s->address past the last written word.
 static void write_flash(stk500_t *s, const uint8_t *data, size_t n) {
     uint16_t words_per_page = s->page_size / 2;
     uint16_t mask = words_per_page ? (uint16_t)~(words_per_page - 1) : 0xFFFF;
@@ -89,16 +89,16 @@ static void write_flash(stk500_t *s, const uint8_t *data, size_t n) {
     s->address = addr;
 }
 
-// Zapise n bajtu do EEPROM cile, po jednom, s cekanim na dokonceni.
+// Writes n bytes to the target EEPROM, one at a time, waiting for completion.
 static void write_eeprom(stk500_t *s, const uint8_t *data, size_t n) {
-    uint16_t addr = s->address;             // u EEPROM bajtova adresa
+    uint16_t addr = s->address;             // byte address for EEPROM
     for (size_t i = 0; i < n; i++, addr++) {
         isp_cmd(0xC0, addr >> 8, addr & 0xFF, data[i]);
         isp_wait_ready(5);
     }
 }
 
-// Precte n bajtu flash (type 'F') nebo EEPROM ('E') a posle je jako odpoved.
+// Reads n bytes of flash (type 'F') or EEPROM ('E') and sends them as the reply.
 static void read_page(stk500_t *s, size_t n, uint8_t type) {
     uint8_t out[STK_MAX_PAGE];
     if (type == 'F') {
@@ -106,29 +106,29 @@ static void read_page(stk500_t *s, size_t n, uint8_t type) {
             out[i] = read_flash(s->address + i / 2, i & 1);
         s->address += (n + 1) / 2;
     } else {
-        uint16_t addr = s->address;         // u EEPROM bajtova adresa
+        uint16_t addr = s->address;         // byte address for EEPROM
         for (size_t i = 0; i < n; i++, addr++)
             out[i] = isp_cmd(0xA0, addr >> 8, addr & 0xFF, 0);
     }
     reply(s, out, n, STK_OK);
 }
 
-// Hodnoty pro GET_PARAMETER; neznamym parametrum odpovida 0.
+// Values for GET_PARAMETER; unknown parameters are answered with 0.
 static uint8_t parameter(uint8_t p) {
     switch (p) {
-    case 0x80: return 2;        // HW verze
+    case 0x80: return 2;        // HW version
     case 0x81: return 1;        // SW major
     case 0x82: return 18;       // SW minor
-    case 0x93: return 'S';      // seriovy programator
+    case 0x93: return 'S';      // serial programmer
     default:   return 0;
     }
 }
 
-// Provede kompletni prikaz ulozeny v s->buf.
+// Executes the complete command stored in s->buf.
 static void execute(stk500_t *s) {
     const uint8_t *b = s->buf;
 
-    // Prikazy, ktere sahaji na cil, vyzaduji programovaci rezim
+    // Commands that touch the target require programming mode
     switch (b[0]) {
     case 0x52: case 0x56: case 0x60: case 0x61:
     case 0x64: case 0x74: case 0x75:
@@ -167,11 +167,11 @@ static void execute(stk500_t *s) {
     case 0x56: {                                        // UNIVERSAL
         uint8_t r = isp_cmd(b[1], b[2], b[3], b[4]);
         if (b[1] == 0xAC) isp_wait_ready(10);           // erase / fuse / lock
-        else if (b[1] == 0xC0) isp_wait_ready(5);       // zapis EEPROM
+        else if (b[1] == 0xC0) isp_wait_ready(5);       // EEPROM write
         reply(s, &r, 1, STK_OK);
         break;
     }
-    case 0x60: case 0x61: ok(s); break;                 // nepouzivane avrdude
+    case 0x60: case 0x61: ok(s); break;                 // not used by avrdude
     case 0x64: {                                        // PROG_PAGE
         size_t n = b[1] << 8 | b[2];
         if (b[3] == 'F')      { write_flash(s, b + 4, n);  ok(s); }
@@ -195,9 +195,9 @@ static void execute(stk500_t *s) {
     }
 }
 
-// Viz stk500.h.
+// See stk500.h.
 void stk500_feed(stk500_t *s, uint8_t byte) {
-    if (s->len == 0 && byte == CRC_EOP) {   // resynchronizace
+    if (s->len == 0 && byte == CRC_EOP) {   // resynchronization
         put(s, STK_NOSYNC);
         return;
     }

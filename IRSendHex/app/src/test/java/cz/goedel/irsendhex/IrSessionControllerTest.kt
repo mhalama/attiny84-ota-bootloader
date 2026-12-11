@@ -124,7 +124,7 @@ class IrSessionControllerTest {
             assertTrue(service.running)
 
             val startsBefore = service.startCount
-            // Opakované zavolání při znovuvytvoření aktivity nesmí běžící server restartovat.
+            // A repeated call on activity recreation must not restart the running server.
             controller.startSocketServerIfIdle(port = 0)
             assertEquals(listening.port, (controller.socketState.value as SocketServerState.Listening).port)
             assertEquals(startsBefore, service.startCount)
@@ -195,7 +195,7 @@ class IrSessionControllerTest {
         val storedId = repo.programs.first().single().id
 
         val transmitter = FakeIrTransmitter()
-        // Vypnutí reálných čekání nastavením gapMs = 0 a okamžitým časem (airMs -> 0)
+        // Disable real waiting with gapMs = 0 and an instant clock (airMs -> 0)
         val server = HexSocketServer(addressProvider = { listOf("127.0.0.1") })
         val controller = IrSessionController(
             settingsRepository = FakeSettingsRepository(Settings(rounds = 1, gapMs = 0, bitUs = 10, socketPort = 0)),

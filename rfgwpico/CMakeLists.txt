@@ -12,9 +12,9 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 pico_sdk_init()
 
-# Udaje pro Wi-Fi a MQTT: wifi.cmake (neni v gitu)
+# Wi-Fi and MQTT settings: wifi.cmake (not in git)
 if(NOT EXISTS ${CMAKE_CURRENT_LIST_DIR}/wifi.cmake)
-    message(FATAL_ERROR "Chybi wifi.cmake - vytvor ho podle wifi.cmake.example")
+    message(FATAL_ERROR "wifi.cmake is missing - create it from wifi.cmake.example")
 endif()
 include(${CMAKE_CURRENT_LIST_DIR}/wifi.cmake)
 
@@ -28,7 +28,7 @@ if("${MQTT_HEARTBEAT_S}" STREQUAL "")
     set(MQTT_HEARTBEAT_S 60)
 endif()
 
-# dekoder a protokol jsou spolecne s ../pico
+# decoder and protocol are shared with ../pico
 set(COMMON ${CMAKE_CURRENT_LIST_DIR}/../pico)
 add_executable(rfgwpico main.c mqtt.c ha.c
     ${COMMON}/ask_rx.c ${COMMON}/sensor_msg.c ${COMMON}/speck.c)
@@ -38,7 +38,7 @@ foreach(var WIFI_SSID WIFI_PASSWORD MQTT_URI MQTT_USER MQTT_PASSWORD MQTT_TOPIC 
     target_compile_definitions(rfgwpico PRIVATE "${var}=\"${${var}}\"")
 endforeach()
 
-# lokalni adresar prvni, aby se bral zdejsi lwipopts.h
+# local directory first, so that the lwipopts.h here is used
 target_include_directories(rfgwpico PRIVATE ${CMAKE_CURRENT_LIST_DIR} ${COMMON}
     ${CMAKE_CURRENT_LIST_DIR}/../rfgw8266/main)       # liion.h
 

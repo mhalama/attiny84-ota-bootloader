@@ -1,0 +1,47 @@
+package view
+
+templ ProgrammerEN() {
+	@Layout("en", "programmer", "Flashing the bootloader the first time", "How to turn a Raspberry Pi Pico 2 W into a network ISP programmer, wire it to an ATtiny84 and flash the bootloader.") {
+		@hero("Once for every new chip") {
+			@h1() {
+				Flashing the <span class="text-brand-600">bootloader</span>
+			}
+			@lead() {
+				A blank chip does not understand the phone yet, so its first program has to go in over wires. A Raspberry Pi Pico 2 W running the picoavrprg firmware does that. Your computer talks to it over Wi-Fi, so no programming cable runs to the computer.
+			}
+		}
+		@section("Wiring the Pico to the ATtiny84", "Numbers are physical pins. On both parts they are counted from the pin 1 mark.") {
+			@wiring("en", "Diagram of six wires between the Pico 2 W and the ATtiny84, the same data is in the table below")
+			@table(wireRows("en"))
+			<div class="mt-8 rounded-2xl bg-red-100 text-red-900 px-6 py-5 max-w-3xl">
+				<p class="font-bold">Power the chip only from 3V3 on the Pico.</p>
+				<p>The Pico's pins cannot take 5 V. While the Pico is connected, do not add another power source to the board.</p>
+			</div>
+		}
+		@section("Prepare the Pico", "You only do this once. You need the Pico SDK (default path ~/pico/pico-sdk), arm-none-eabi-gcc, cmake and picotool.") {
+			@code("cd picoavrprg\ncp wifi.cmake.example wifi.cmake    # fill in the network name and password\nmake                                # builds build/picoavrprg.uf2\nmake flash                          # first time, plug the Pico in holding BOOTSEL")
+			<p class="text-gray-600 mt-4 max-w-3xl">The Pico connects only to 2.4 GHz networks with WPA2. The password is stored in the firmware itself, so do not give the .uf2 file to anyone.</p>
+		}
+		@section("Find its address", "The Pico prints it to the USB serial port every few seconds.") {
+			@code("minicom -D /dev/ttyACM0 -b 115200")
+			<p class="text-gray-600 mt-4 max-w-3xl">Do not use 1200 baud, it restarts the Pico into BOOTSEL mode.</p>
+		}
+		@section("Flash the bootloader", "On the computer you need avr-gcc, avrdude and srec_cat (package srecord). Replace 192.168.1.50 with your Pico's address and 0x1C97 with this board's START symbol.") {
+			@code("# connection test, avrdude should recognise the ATtiny84\navrdude -c stk500v1 -p t84 -P net:192.168.1.50:4242\n\ncd attiny/bootloader\nmake fuses PICO_IP=192.168.1.50\n\ncd ../blink\nmake flash PICO_IP=192.168.1.50 START_SYMBOL=0x1C97")
+			<p class="text-gray-600 mt-4 max-w-3xl">The last command flashes Blink and the bootloader in one go. Once the LED blinks you can disconnect the chip and send further versions <a href="/en/app" class="text-brand-600 font-bold underline">from the phone</a>.</p>
+		}
+		@section("If it does not work", "") {
+			<div class="grid md:grid-cols-3 gap-8">
+				@card("avrdude does not connect") {
+					Check the address and that the computer is on the same network. The programmer serves one client at a time and disconnects it after 30 seconds of silence.
+				}
+				@card("The chip does not answer") {
+					If the LED on the Pico lights up during the attempt, the network works and the fault is more likely in the wires. Measure MOSI, MISO and power first.
+				}
+				@card("Who can use the programmer") {
+					Anyone on the network. The server checks nothing, so run it only on a network you trust and unplug it when you are done.
+				}
+			</div>
+		}
+	}
+}

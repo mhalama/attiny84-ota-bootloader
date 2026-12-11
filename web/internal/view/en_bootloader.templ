@@ -1,0 +1,101 @@
+package view
+
+templ BootloaderEN() {
+	@Layout("en", "bootloader", "Bootloader for the ATtiny84", "An assembly bootloader for the ATtiny84 that receives a program over infrared, using the encoding of RadioHead RH_ASK.") {
+		@hero("742 B of the 768 B reserved") {
+			@h1() {
+				Bootloader <span class="text-brand-600">{ "for the ATtiny84" }</span>
+			}
+			@lead() {
+				A small program that stays in the chip and can receive another one. We wrote it in assembly for 8 MHz. It reads the signal from an IR receiver on PB2 and takes its encoding from the RadioHead library (RH_ASK). It uses no interrupts, so the whole vector table stays with the application.
+			}
+		}
+		@section("Memory layout", "Of the 8 kB of flash, 7424 bytes (116 pages) are left for the application. The bootloader area is never written, every page address is checked.") {
+			<div class="flex rounded-2xl overflow-hidden font-bold text-center text-sm" role="img" aria-label="Application from 0x0000 to 0x1CFF, bootloader from 0x1D00 to 0x1FFF">
+				<div class="bg-white border border-gray-200 py-8 px-2" style="width:76%">Application, 0x0000 to 0x1CFF</div>
+				<div class="bg-brand-950 text-brand-500 py-8 px-1 break-words" style="width:24%">Bootloader from 0x1D00</div>
+			</div>
+			<p class="text-sm text-gray-500 mt-3">The bootloader block is drawn wider than it is. It takes less than a tenth of the flash.</p>
+		}
+		@section("When it runs", "") {
+			<div class="grid md:grid-cols-2 gap-8">
+				@card("Blank chip") {
+					After ISP programming, or after an erase on timeout, the processor goes straight to the bootloader on reset.
+				}
+				@card("Chip with an application") {
+					Reset goes to the application. The bootloader runs only when the application jumps into it, typically after receiving the launch message <code class="text-brand-950">FF B0 07 53</code>. The application borrows the message detection from the bootloader through a jump table.
+				}
+			</div>
+		}
+		@section("How one byte is sent", "Each group of four bits goes out as a six-bit symbol with three ones and three zeros, otherwise the receiver would drift. The high nibble goes first, each symbol from its highest bit. Change the value and watch the waveform.") {
+			<div class="bg-brand-950 text-white rounded-[2rem] p-6 md:p-10" x-data="encoder">
+				<label class="font-bold flex items-center gap-3 flex-wrap">
+					Byte in hex 0x
+					<input type="text" maxlength="2" x-model="text" class="w-20 rounded-xl px-3 py-2 text-brand-950 font-mono text-xl uppercase"/>
+				</label>
+				<p class="mt-4 text-brand-500" x-show="!valid" x-cloak>Enter one or two digits 0 to F.</p>
+				<div x-show="valid">
+					<svg viewBox="0 0 480 80" class="w-full h-auto mt-8" aria-hidden="true">
+						<path :d="path" fill="none" stroke="#E39314" stroke-width="3"></path>
+						<line x1="240" x2="240" y1="0" y2="80" stroke="#475569" stroke-dasharray="4"></line>
+					</svg>
+					<div class="grid grid-cols-2 mt-3 text-center font-mono text-lg tracking-widest">
+						<span x-text="symbols[0]"></span>
+						<span x-text="symbols[1]"></span>
+					</div>
+				</div>
+			</div>
+		}
+		@section("What one message holds", "One flash page, 68 bytes in total. With the preamble and START symbol it takes about 432 ms.") {
+			@table([][]string{
+				{"Field", "Bytes", "Content"},
+				{"ZH", "1", "high byte of the page address, bit 7 marks the first message of a program"},
+				{"ZL", "1", "low byte of the page address"},
+				{"index", "1", "counts down by one, the last page has 1"},
+				{"data", "64", "page content, a partial page is padded with 0xFF"},
+				{"CRC", "1", "CRC-8/Maxim over everything before it"},
+			})
+		}
+		@section("How long flashing takes", "There is no acknowledgement. The transmitter sends the whole program several times over, and the chip picks up the pages it missed in a later round.") {
+			<div class="bg-white rounded-[2rem] border border-gray-100 shadow-sm p-8 grid md:grid-cols-2 gap-8 items-center" x-data="{ size: 4096, rounds: 2, get pages() { return Math.ceil(this.size / 64) }, get seconds() { return Math.round(this.pages * this.rounds * 0.442) } }">
+				<div class="space-y-6">
+					<label class="block font-bold text-brand-950">
+						Program size: <span x-text="size"></span> B
+						<input type="range" min="64" max="7424" step="64" x-model.number="size" class="w-full accent-brand-600 mt-2"/>
+					</label>
+					<label class="block font-bold text-brand-950">
+						Rounds: <span x-text="rounds"></span>
+						<input type="range" min="1" max="5" x-model.number="rounds" class="w-full accent-brand-600 mt-2"/>
+					</label>
+				</div>
+				<p class="text-center text-gray-600">
+					<span class="block text-6xl font-black text-brand-950"><span x-text="seconds">57</span> s</span>
+					of transmission for <span x-text="pages">64</span> pages, plus a few seconds to start the bootloader
+				</p>
+			</div>
+		}
+		@section("What the LED on PB1 says", "") {
+			@table([][]string{
+				{"LED", "Meaning"},
+				{"two long flashes with short blinks", "the bootloader is starting"},
+				{"on", "waiting for messages"},
+				{"toggles about every 0.4 s", "data is arriving, every good message toggles the LED"},
+				{"blinks fast for about 6 s", "timed out, the application is erased and the chip resets"},
+			})
+		}
+		@section("What it cannot do", "") {
+			<div class="grid md:grid-cols-3 gap-8">
+				@card("It does not know who is sending") {
+					Anyone who knows the START symbol and can shine on the receiver can flash a program. The transfer is not encrypted.
+				}
+				@card("A power cut can break it") {
+					If power fails in the middle of writing, half a program may stay in flash. Then only a programmer helps.
+				}
+				@card("The checksum is short") {
+					The CRC has 8 bits. The main protection against noise is the check that every symbol is valid.
+				}
+			</div>
+		}
+		@encoderScript()
+	}
+}

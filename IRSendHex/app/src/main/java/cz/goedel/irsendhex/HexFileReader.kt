@@ -16,7 +16,7 @@ class HexFileReader(
         val name = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { if (it.moveToFirst()) it.getString(0) else null }
             ?: uri.lastPathSegment.orEmpty()
-        val input = contentResolver.openInputStream(uri) ?: error("Soubor nelze otevřít")
+        val input = contentResolver.openInputStream(uri) ?: error("Cannot open the file")
         val text = input.bufferedReader(Charsets.US_ASCII).use { reader ->
             val buffer = CharArray(IntelHex.MAX_FILE_CHARS + 1)
             var length = 0
@@ -25,7 +25,7 @@ class HexFileReader(
                 if (n < 0) break
                 length += n
             }
-            require(length <= IntelHex.MAX_FILE_CHARS) { "Soubor je příliš velký" }
+            require(length <= IntelHex.MAX_FILE_CHARS) { "The file is too large" }
             String(buffer, 0, length)
         }
         return LoadedFile(name, IntelHex.parse(text))

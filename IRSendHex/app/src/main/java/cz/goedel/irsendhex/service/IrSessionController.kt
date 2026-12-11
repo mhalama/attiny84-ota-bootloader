@@ -26,7 +26,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Ovládání životního cyklu foreground služby, oddělené pro snadné unit testování.
+ * Foreground service lifecycle control, separated for easy unit testing.
  */
 interface IrServiceController {
     fun start()
@@ -34,9 +34,9 @@ interface IrServiceController {
 }
 
 /**
- * Aplikační správce běžícího TCP socket serveru a IR přenosu.
- * Žije nezávisle na MainActivity / MainViewModel, aby přenos i server přežily
- * vypnutí displeje, přepnutí na pozadí i znovuvytvoření aktivity.
+ * Application-wide manager of the running TCP socket server and IR transfer.
+ * Lives independently of MainActivity / MainViewModel so that the transfer and the
+ * server survive the screen turning off, going to the background and activity recreation.
  */
 class IrSessionController(
     private val settingsRepository: SettingsRepository,
@@ -136,7 +136,7 @@ class IrSessionController(
         }
     }
 
-    /** Připraví program z databáze k odeslání, stejně jako otevřený soubor. */
+    /** Prepares a program from the database for sending, the same way as an opened file. */
     fun select(id: Long) {
         if (sending) return
         loadJob?.cancel()
@@ -145,7 +145,7 @@ class IrSessionController(
         _databaseError.value = null
         loadJob = scope.launch(mainDispatcher) {
             try {
-                _file.value = programRepository.load(id) ?: error("Program už v databázi není")
+                _file.value = programRepository.load(id) ?: error("The program is no longer in the database")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -165,7 +165,7 @@ class IrSessionController(
         sendJob?.cancel()
     }
 
-    /** Zastaví aktivní IR přenos i TCP socket server a ukončí foreground službu. */
+    /** Stops the active IR transfer and the TCP socket server and ends the foreground service. */
     fun stopAll() {
         sendJob?.cancel()
         socketJob?.cancel()
@@ -181,7 +181,7 @@ class IrSessionController(
         _notificationRefreshCounter.value += 1
     }
 
-    /** Ukládá se nezávisle na odesílání; chyba databáze mu nesmí bránit. */
+    /** Saving is independent of sending; a database error must not block it. */
     private fun store(loaded: LoadedFile) {
         _databaseError.value = null
         scope.launch(mainDispatcher) {
@@ -199,7 +199,7 @@ class IrSessionController(
         val deferred = withContext(mainDispatcher) {
             if (sendJob?.isActive == true) {
                 return@withContext CompletableDeferred<HexReceiveResult>(
-                    HexReceiveResult.Rejected("Přenos již probíhá")
+                    HexReceiveResult.Rejected("A transfer is already in progress")
                 )
             }
             loadJob?.cancel()
@@ -208,14 +208,14 @@ class IrSessionController(
             store(loaded)
             val config = _settings.value
             if (!hasEmitter) {
-                val msg = "Tento telefon nemá IR vysílač."
+                val msg = "This phone has no IR emitter."
                 _status.value = Status.Error(msg)
                 return@withContext CompletableDeferred<HexReceiveResult>(
                     HexReceiveResult.Rejected(msg)
                 )
             }
             if (config.startSymbolValue == null) {
-                val msg = "Neplatný START symbol"
+                val msg = "Invalid START symbol"
                 _status.value = Status.Error(msg)
                 return@withContext CompletableDeferred<HexReceiveResult>(
                     HexReceiveResult.Rejected(msg)

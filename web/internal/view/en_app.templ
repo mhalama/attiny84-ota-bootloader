@@ -1,0 +1,51 @@
+package view
+
+templ AppEN() {
+	@Layout("en", "app", "The IRSendHex app", "An Android app that uses the phone's IR transmitter to flash an Intel HEX file into an ATtiny84. It can receive the file over the network.") {
+		@hero("Android 7 and newer") {
+			@h1() {
+				The <span class="text-brand-600">IRSendHex</span> app
+			}
+			@lead() {
+				It takes a compiled program (a HEX file), wakes the bootloader and transmits the program to it piece by piece. It works only on a phone with a built-in IR transmitter.
+			}
+		}
+		<div id="upload" class="scroll-mt-20">
+			@section("Getting a program into the phone", "") {
+				<div x-data="{ way: 'phone' }">
+					<div class="inline-flex gap-2 bg-white p-2 rounded-2xl border border-gray-200 mb-8">
+						<button type="button" @click="way = 'phone'" :aria-pressed="way === 'phone'" :class="way === 'phone' ? 'bg-brand-950 text-white' : 'text-brand-950'" class="px-5 py-3 rounded-xl font-black">From a file</button>
+						<button type="button" @click="way = 'net'" :aria-pressed="way === 'net'" :class="way === 'net' ? 'bg-brand-950 text-white' : 'text-brand-950'" class="px-5 py-3 rounded-xl font-black">From a computer</button>
+					</div>
+					<ol class="space-y-4 list-decimal pl-6 text-lg text-gray-700 marker:font-black marker:text-brand-600" x-show="way === 'phone'">
+						<li>Choose a HEX file. The app shows its size, the number of pages and an estimate of the transmission time.</li>
+						<li>Check the START symbol, it must be the same as in the bootloader.</li>
+						<li>Point the phone at the IR receiver and tap Send.</li>
+						<li>The chip sends nothing back, so look at the board to see that it does what it should.</li>
+					</ol>
+					<div x-show="way === 'net'" x-cloak class="space-y-6">
+						<p class="text-lg text-gray-700 max-w-3xl">The app listens on a TCP port, 5555 by default, and shows its address on the screen. After compiling, one command is enough and the replies come back to your terminal.</p>
+						@code("$ nc <phone-address> 5555 < sensor.hex\nOK: Received <count> B (<count> pages), sending over IR...\nOK: Sent over IR")
+						<p class="text-gray-600 max-w-3xl">The server does not check who connects. Run it only on a network you trust.</p>
+					</div>
+				</div>
+			}
+		</div>
+		@section("What else it does", "") {
+			<div class="grid md:grid-cols-3 gap-8">
+				@card("Works with the screen off") {
+					A notification shows the progress of the transfer and can stop it.
+				}
+				@card("Remembers programs") {
+					A program that carries its name and version is saved. Next time you pick it from a list.
+				}
+				@card("Can be tuned") {
+					You can set the carrier frequency, number of rounds, gap between messages and bit length. If a transfer does not start, try 480 or 520 µs instead of 500.
+				}
+			</div>
+		}
+		@section("Describing a program in firmware", "To make the app remember it, add this structure to your program with your own name and version.") {
+			@code("const struct app_info app_info PROGMEM __attribute__((used)) = {\n    .magic   = \"APPINFO1\",\n    .name    = \"RF433Sensor\",   /* at most 15 characters */\n    .version = \"1.0\",           /* at most 7 characters */\n};")
+		}
+	}
+}

@@ -261,7 +261,7 @@ func Start() templ.Component {
 			}
 			return nil
 		})
-		templ_7745c5c3_Err = Layout("Jak začít", "Co potřebujete a jak nahrát první program do ATtiny84 telefonem.", "zacit").Render(templ.WithChildren(ctx, templ_7745c5c3_Var2), templ_7745c5c3_Buffer)
+		templ_7745c5c3_Err = Layout("cs", "start", "Jak začít", "Co potřebujete a jak nahrát první program do ATtiny84 telefonem.").Render(templ.WithChildren(ctx, templ_7745c5c3_Var2), templ_7745c5c3_Buffer)
 		if templ_7745c5c3_Err != nil {
 			return templ_7745c5c3_Err
 		}

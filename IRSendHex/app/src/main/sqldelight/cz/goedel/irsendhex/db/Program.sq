@@ -1,5 +1,5 @@
--- Programy nahrané do aplikace, které nesou popis APPINFO1.
--- image: stránky flash od adresy 0 za sebou (násobek 64 B, mezery 0xFF).
+-- Programs loaded into the app that carry an APPINFO1 description.
+-- image: consecutive flash pages from address 0 (multiple of 64 B, gaps are 0xFF).
 CREATE TABLE program (
     id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
@@ -8,7 +8,7 @@ CREATE TABLE program (
     UNIQUE (name, version)
 );
 
--- seznam bez obsahu programu
+-- list without the program contents
 selectAll:
 SELECT id, name, version, length(image) AS size
 FROM program
@@ -19,7 +19,7 @@ SELECT *
 FROM program
 WHERE id = ?;
 
--- stejné jméno a verze nahradí dřívější záznam
+-- the same name and version replaces the earlier record
 save:
 INSERT OR REPLACE INTO program (name, version, image)
 VALUES (?, ?, ?);

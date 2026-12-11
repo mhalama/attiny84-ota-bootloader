@@ -1,5 +1,5 @@
-// Package proto je přepis paketu senzoru (attiny/sensor/speck.c a proto.c) do Go,
-// aby ukázka na webu počítala totéž co čip.
+// Package proto is a Go port of the sensor packet (attiny/sensor/speck.c and proto.c),
+// so that the demo on the website computes the same thing as the chip.
 package proto
 
 import (
@@ -14,7 +14,7 @@ const (
 	rounds = 27
 )
 
-// DemoKey je ukázkový klíč ze zdrojového kódu (testovací vektor Speck64/128).
+// DemoKey is the sample key from the source code (the Speck64/128 test vector).
 var DemoKey = [4]uint32{0x03020100, 0x0b0a0908, 0x13121110, 0x1b1a1918}
 
 func encrypt(key [4]uint32, x, y uint32) (uint32, uint32) {
@@ -29,18 +29,18 @@ func encrypt(key [4]uint32, x, y uint32) (uint32, uint32) {
 	return x, y
 }
 
-// Report je obsah jednoho paketu.
+// Report is the content of one packet.
 type Report struct {
 	Counter uint32
 	Device  uint8
 	Event   uint8
 	Status  uint8
-	VBat    uint8  // po 20 mV
-	Temp    int16  // desetiny °C
-	Hum     uint16 // desetiny %
+	VBat    uint8  // in 20 mV steps
+	Temp    int16  // tenths of °C
+	Hum     uint16 // tenths of %
 }
 
-// Plain vrací nezašifrovaných 16 bajtů, little-endian.
+// Plain returns the 16 unencrypted bytes, little-endian.
 func (r Report) Plain() [Len]byte {
 	var p [Len]byte
 	le := binary.LittleEndian
@@ -52,7 +52,7 @@ func (r Report) Plain() [Len]byte {
 	return p
 }
 
-// Seal zašifruje paket: dva bloky Speck64/128 zřetězené v režimu CBC.
+// Seal encrypts the packet: two Speck64/128 blocks chained in CBC mode.
 func (r Report) Seal(key [4]uint32) [Len]byte {
 	p := r.Plain()
 	le := binary.LittleEndian

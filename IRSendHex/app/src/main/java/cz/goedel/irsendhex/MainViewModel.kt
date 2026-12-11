@@ -27,7 +27,7 @@ data class Settings(
     val startSymbol: String = "%04X".format(BootProtocol.DEFAULT_START_SYMBOL),
     val socketPort: Int = HexSocketServer.DEFAULT_PORT,
 ) {
-    /** Hodnota START symbolu, nebo null, pokud to nejsou 4 hex číslice. */
+    /** START symbol value, or null if it is not 4 hex digits. */
     val startSymbolValue: Int?
         get() = startSymbol.takeIf { it.length == 4 }?.toIntOrNull(16)?.takeIf { it >= 0 }
 }
@@ -108,7 +108,7 @@ class MainViewModel(
         sessionController.open(uri)
     }
 
-    /** Připraví program z databáze k odeslání, stejně jako otevřený soubor. */
+    /** Prepares a program from the database for sending, the same way as an opened file. */
     fun select(id: Long) {
         sessionController.select(id)
     }

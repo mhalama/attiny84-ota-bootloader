@@ -1,5 +1,5 @@
 [Unit]
-Description=Blikni - web projektu pro ATtiny
+Description=Blikni - website of the ATtiny projects
 After=network-online.target
 
 [Service]

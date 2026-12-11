@@ -12,12 +12,12 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 pico_sdk_init()
 
-# Wi-Fi udaje: -DWIFI_SSID=... -DWIFI_PASSWORD=... nebo soubor wifi.cmake
+# Wi-Fi credentials: -DWIFI_SSID=... -DWIFI_PASSWORD=... or the wifi.cmake file
 if(NOT DEFINED WIFI_SSID AND EXISTS ${CMAKE_CURRENT_LIST_DIR}/wifi.cmake)
     include(${CMAKE_CURRENT_LIST_DIR}/wifi.cmake)
 endif()
 if(NOT WIFI_SSID)
-    message(FATAL_ERROR "Chybi WIFI_SSID - vytvor wifi.cmake podle wifi.cmake.example")
+    message(FATAL_ERROR "WIFI_SSID is missing - create wifi.cmake from wifi.cmake.example")
 endif()
 
 add_executable(picoavrprg main.c stk500.c isp_pico.c)

@@ -1,4 +1,4 @@
-// Brana 433 MHz -> MQTT: Pico W + SRX887, vysilac viz ../pohyb
+// 433 MHz -> MQTT gateway: Pico W + SRX887, for the transmitter see ../pohyb
 #include <stdio.h>
 #include "pico/stdlib.h"
 #include "pico/multicore.h"
@@ -9,29 +9,29 @@
 #include "sensor_msg.h"
 
 #ifndef RX433_PIN
-#define RX433_PIN 15            // GP15 (pin 20): DATA vystup SRX887
+#define RX433_PIN 15            // GP15 (pin 20): DATA output of the SRX887
 #endif
-#define LED_MS 100              // bliknuti LED za kazdou novou zpravu
+#define LED_MS 100              // LED blink for every new message
 
-// Jadro 1 jen vzorkuje (8x za bit), Wi-Fi a lwIP bezi na jadre 0, takze
-// vzorkovani nerusi.
+// Core 1 only samples (8x per bit), Wi-Fi and lwIP run on core 0, so they do not
+// disturb the sampling.
 static void __no_inline_not_in_flash_func(core1_main)(void) {
-    uint64_t t = time_us_64() * 2;                   // v polovinach us
+    uint64_t t = time_us_64() * 2;                   // in half microseconds
     for (;;) {
-        t += 125;                                    // 62,5 us
+        t += 125;                                    // 62.5 us
         while (time_us_64() * 2 < t) tight_loop_contents();
         ask_rx_sample(gpio_get(RX433_PIN));
     }
 }
 
 static void wifi_connect(void) {
-    printf("wifi: pripojuji k %s\n", WIFI_SSID);
+    printf("wifi: connecting to %s\n", WIFI_SSID);
     cyw43_arch_wifi_connect_async(WIFI_SSID, WIFI_PASSWORD,
         sizeof(WIFI_PASSWORD) > 1 ? CYW43_AUTH_WPA2_MIXED_PSK : CYW43_AUTH_OPEN);
 }
 
 static void wifi_poll(void) {
-    static absolute_time_t since;       // posledni pokus
+    static absolute_time_t since;       // last attempt
     static bool up;
     int st = cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA);
     if (st == CYW43_LINK_UP) {
@@ -40,9 +40,9 @@ static void wifi_poll(void) {
         since = get_absolute_time();
         return;
     }
-    if (up) printf("wifi: odpojeno\n");
+    if (up) printf("wifi: disconnected\n");
     up = false;
-    // chyba/odpojeno: znovu po 10 s; rozdelane pripojovani nechat 30 s
+    // error/disconnected: retry after 10 s; give a connection in progress 30 s
     int64_t limit_us = st <= CYW43_LINK_DOWN ? 10000000 : 30000000;
     if (absolute_time_diff_us(since, get_absolute_time()) > limit_us) {
         since = get_absolute_time();
@@ -61,7 +61,7 @@ int main(void) {
     multicore_launch_core1(core1_main);
 
     if (cyw43_arch_init()) {
-        printf("cyw43 init selhal\n");
+        printf("cyw43 init failed\n");
         sleep_ms(5000);
         watchdog_reboot(0, 0, 0);
         for (;;) tight_loop_contents();
@@ -82,15 +82,15 @@ int main(void) {
             mqtt_count_frame();
             switch (sensor_msg_decode(f.data, f.len, &m)) {
             case MSG_OK:
-                printf("433: dev %u #%lu ev 0x%02x stav 0x%02x\n", m.device,
+                printf("433: dev %u #%lu ev 0x%02x status 0x%02x\n", m.device,
                        (unsigned long)m.counter, m.event, m.status);
                 cyw43_arch_gpio_put(CYW43_WL_GPIO_LED_PIN, 1);
                 led_off = make_timeout_time_ms(LED_MS);
                 mqtt_publish_msg(&m);
                 break;
-            case MSG_REPLAY:  break;            // dalsi kopie stejneho paketu
-            case MSG_BAD_KEY: printf("433: ramec s CRC OK, ale spatny klic\n"); break;
-            case MSG_BAD_LEN: printf("433: neznama delka %u\n", f.len); break;
+            case MSG_REPLAY:  break;            // another copy of the same packet
+            case MSG_BAD_KEY: printf("433: frame with CRC OK, but wrong key\n"); break;
+            case MSG_BAD_LEN: printf("433: unknown length %u\n", f.len); break;
             }
         }
         if (time_reached(led_off)) {

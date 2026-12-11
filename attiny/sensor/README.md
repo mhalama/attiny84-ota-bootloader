@@ -8,38 +8,44 @@
             MOSI PA6  7|    |8   PA5 MISO
                        +----+
 
-## Vstupy a zprávy
+## Inputs and messages
 
-| Pin | Funkce |
+| Pin | Function |
 |---|---|
-| PA7 | PIR (budí při každé změně) |
-| PA2 | digitální vstup s vnitřním pull-upem (např. kontakt proti GND), budí při změně |
-| PA3 | DHT22 DATA, **externí pull-up 4,7–10 kΩ na VCC** |
-| PB2 | IR přijímač pro nahrávání přes bootloader |
+| PA7 | PIR (wakes on every change) |
+| PA2 | digital input with internal pull-up (e.g. a contact to GND), wakes on change |
+| PA3 | DHT22 DATA, **external 4.7–10 kΩ pull-up to VCC** |
+| PB2 | IR receiver for uploading through the bootloader |
 
-## Nahrávání přes IR
+## Uploading over IR
 
-První nahrání je přes programátor (`make fuses`, `make flash` – nahraje
-aplikaci i bootloader), další přes telefon (`make send`).
+The first upload goes through the programmer (`make fuses`, `make flash`, which
+uploads both the application and the bootloader), later ones through the phone
+(`make send`).
 
-Změna na PB2 senzor probudí a ten asi 0,5 s poslouchá, jestli jde o zavaděč.
-Pokud ano, spustí bootloader, jinak zase usne. Během měření nebo vysílání
-může zavaděč propásnout; pak stačí `make send` zopakovat.
+A change on PB2 wakes the sensor, which then listens for about 0.5 s to see
+whether it is the launch message. If so, it starts the bootloader, otherwise it
+goes back to sleep. It can miss the launch message while measuring or
+transmitting; in that case just repeat `make send`.
 
-- Rušení na IR (ovladače, slunce, zářivky) senzor budí a zvyšuje spotřebu.
-- Když po zavaděči nepřijde program, bootloader čeká bez spánku a vybíjí
-  baterii až do resetu.
+- Interference on IR (remote controls, sunlight, fluorescent lamps) wakes the
+  sensor and increases consumption.
+- If no program arrives after the launch message, the bootloader waits without
+  sleeping and drains the battery until reset.
 
-- Změna PIR nebo PA2 se odesílá až po debounce 50 ms (`DEBOUNCE_MS`).
-- Teplota/vlhkost se měří přibližně jednou za minutu (watchdog 4 s × 15; WDT
-  oscilátor je nepřesný na ±10 %), po startu se měří hned.
-- Napětí baterie (VCC) se měří před každým odesláním vnitřní referencí 1,1 V,
-  bez externích součástek, krok 20 mV. Reference má přesnost ±10 %, kalibruje
-  se konstantou `BANDGAP_MV` (`vbat.h`). Měří se jen VCC čipu, takže baterie
-  musí napájet ATtiny přímo (ne přes stabilizátor).
-- Každý paket obsahuje stav **všech** vstupů, teplotu, vlhkost a napětí, bez ohledu na
-  to, co ho vyvolalo. Formát je v `proto.h`; `event` říká příčinu (PIR, DIN,
-  časovač, start), `status` stav PIR/DIN a platnost teploty.
-- DHT22 je na PA3, takže se nekříží s piny programátoru (PA4–PA6).
-- DHT22 je napájen trvale (odběr řádově desítky µA), spánkový proud je tedy
-  vyšší než u samotného ATtiny.
+- A change of PIR or PA2 is sent only after a 50 ms debounce (`DEBOUNCE_MS`).
+- Temperature/humidity is measured about once a minute (watchdog 4 s × 15; the
+  WDT oscillator is only accurate to ±10 %); after startup it is measured right
+  away.
+- Battery voltage (VCC) is measured before every transmission with the internal
+  1.1 V reference, without external parts, in 20 mV steps. The reference is
+  accurate to ±10 %; calibrate it with the `BANDGAP_MV` constant (`vbat.h`).
+  Only the chip VCC is measured, so the battery must power the ATtiny directly
+  (not through a regulator).
+- Every packet contains the state of **all** inputs, temperature, humidity and
+  voltage, regardless of what triggered it. The format is in `proto.h`; `event`
+  gives the cause (PIR, DIN, timer, startup), `status` the PIR/DIN state and
+  temperature validity.
+- The DHT22 is on PA3, so it does not collide with the programmer pins (PA4–PA6).
+- The DHT22 is powered permanently (draws tens of µA), so the sleep current is
+  higher than that of the ATtiny alone.

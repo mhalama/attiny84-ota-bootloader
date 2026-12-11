@@ -96,8 +96,8 @@ class HexSocketServerTest {
 
             assertEquals(1, received.size)
             assertEquals(4, received[0].second)
-            assertTrue("Unexpected response: $response", response.contains("OK: Přijato 4 B (2 stránek)"))
-            assertTrue("Unexpected response: $response", response.contains("OK: Odesláno přes IR"))
+            assertTrue("Unexpected response: $response", response.contains("OK: Received 4 B (2 pages), sending over IR..."))
+            assertTrue("Unexpected response: $response", response.contains("OK: Sent over IR"))
         } finally {
             server.stop()
         }
@@ -127,12 +127,12 @@ class HexSocketServerTest {
         val server = HexSocketServer(addressProvider = { listOf("127.0.0.1") })
         try {
             server.start(this, port = 0, host = "127.0.0.1") { _, _ ->
-                HexReceiveResult.Rejected("Přenos již probíhá")
+                HexReceiveResult.Rejected("A transfer is already in progress")
             }
             val listening = server.state.value as SocketServerState.Listening
             val response = sendTcp(listening.port, validHex, closeWrite = true)
 
-            assertTrue("Expected busy error, got: $response", response.contains("ERROR: Přenos již probíhá"))
+            assertTrue("Expected busy error, got: $response", response.contains("ERROR: A transfer is already in progress"))
         } finally {
             server.stop()
         }
