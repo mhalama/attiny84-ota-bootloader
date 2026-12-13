@@ -25,7 +25,7 @@
 #define IR_PIN         PB2          /* PCINT10, fixed by the bootloader */
 
 // 1 - hallway, 2 - living room, 3 - DEV
-#define DEVICE_ID      0x03         /* unique device ID (same on the receiver) */
+#define DEVICE_ID      0x06         /* unique device ID (same on the receiver) */
 
 #define RX_ADDR        0xFF         /* RH broadcast */
 #define REPEATS        4            /* same counter -> receiver dedups */
