@@ -52,4 +52,49 @@
     <string name="notification_text_sending_with_file">%1$s – round %2$d/%3$d, page %4$d/%5$d</string>
     <string name="notification_action_cancel_send">Stop transfer</string>
     <string name="notification_action_stop_service">Stop service</string>
+
+    <string name="nav_programming">Programming</string>
+    <string name="nav_devices">Devices</string>
+
+    <string name="active_device_label">Active device</string>
+    <string name="active_device_none">No device selected</string>
+    <string name="active_device_none_hint">Select a device to load its IR settings and track its last uploaded program.</string>
+    <string name="active_device_choose">Select device</string>
+    <string name="active_device_change">Change</string>
+    <string name="active_device_clear">Clear</string>
+    <string name="active_device_last_program">Last uploaded: %1$s</string>
+
+    <string name="devices_title">My devices</string>
+    <string name="devices_empty_title">No devices yet</string>
+    <string name="devices_empty_message">Add programmable devices to store their photo, START symbol, timing settings, and last uploaded program.</string>
+    <string name="devices_add">Add device</string>
+    <string name="device_badge_active">Active</string>
+    <string name="device_config_summary">START 0x%1$s · %2$d kHz · %3$d µs · %4$d× · %5$d ms</string>
+    <string name="device_last_program">Last program: %1$s</string>
+    <string name="device_last_program_with_time">Last program: %1$s (%2$s)</string>
+    <string name="device_no_last_program">No program uploaded yet</string>
+    <string name="device_action_program">Program</string>
+    <string name="device_action_edit">Edit</string>
+
+    <string name="device_detail_new_title">New device</string>
+    <string name="device_detail_edit_title">Edit device</string>
+    <string name="device_name_label">Device name</string>
+    <string name="device_name_error">Enter a device name</string>
+    <string name="device_photo_section">Device photo</string>
+    <string name="device_photo_description">Device photo</string>
+    <string name="device_photo_take">Take photo</string>
+    <string name="device_photo_gallery">Gallery</string>
+    <string name="device_photo_remove">Remove photo</string>
+    <string name="device_photo_error">Unable to load photo: %1$s</string>
+    <string name="device_config_section">IR configuration</string>
+    <string name="device_last_program_section">Last uploaded program</string>
+    <string name="device_load_last_program">Load &amp; program</string>
+    <string name="device_save">Save</string>
+    <string name="device_save_and_program">Save &amp; program</string>
+    <string name="device_delete">Delete device</string>
+    <string name="device_delete_confirm_title">Delete device?</string>
+    <string name="device_delete_confirm_message">Remove \"%1$s\" and its saved configuration?</string>
+    <string name="device_delete_confirm_action">Delete</string>
+    <string name="device_delete_cancel_action">Cancel</string>
+    <string name="navigate_back">Back</string>
 </resources>

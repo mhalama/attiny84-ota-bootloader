@@ -1,0 +1,13 @@
+CREATE TABLE IF NOT EXISTS device (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    photoPath TEXT,
+    carrierHz INTEGER NOT NULL,
+    rounds INTEGER NOT NULL,
+    gapMs INTEGER NOT NULL,
+    bitUs INTEGER NOT NULL,
+    startSymbol TEXT NOT NULL,
+    lastProgramId INTEGER,
+    lastProgramName TEXT,
+    lastProgramUploadedAt INTEGER
+);

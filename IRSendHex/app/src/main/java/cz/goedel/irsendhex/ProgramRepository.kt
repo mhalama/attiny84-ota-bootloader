@@ -51,4 +51,9 @@ class ProgramRepository(
             LoadedFile("${row.name} ${row.version}", Firmware(pages, row.image.size))
         }
     }
+
+    /** Returns the stored program ID for the given name and version, or null. */
+    suspend fun findId(name: String, version: String): Long? = withContext(ioDispatcher) {
+        queries.selectIdByNameVersion(name, version).executeAsOneOrNull()
+    }
 }

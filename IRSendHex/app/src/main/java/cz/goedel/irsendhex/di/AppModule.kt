@@ -4,13 +4,15 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.hardware.ConsumerIrManager
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
-import cz.goedel.irsendhex.ProgramRepository
-import cz.goedel.irsendhex.db.ProgramDatabase
+import cz.goedel.irsendhex.DevicePhotoStorage
+import cz.goedel.irsendhex.DeviceRepository
 import cz.goedel.irsendhex.HexFileLoader
 import cz.goedel.irsendhex.HexFileReader
 import cz.goedel.irsendhex.MainViewModel
+import cz.goedel.irsendhex.ProgramRepository
 import cz.goedel.irsendhex.SettingsRepository
 import cz.goedel.irsendhex.SharedPreferencesSettingsRepository
+import cz.goedel.irsendhex.db.ProgramDatabase
 import cz.goedel.irsendhex.ir.AndroidIrTransmitter
 import cz.goedel.irsendhex.ir.IrHexSender
 import cz.goedel.irsendhex.ir.IrTransmitter
@@ -35,8 +37,10 @@ val appModule = module {
     single { IrHexSender(get()) }
     single { ProgramDatabase(AndroidSqliteDriver(ProgramDatabase.Schema, androidContext(), "programs.db")) }
     single { ProgramRepository(get()) }
+    single { DeviceRepository(get()) }
+    single { DevicePhotoStorage(androidContext()) }
     single { HexSocketServer() }
     single<IrServiceController> { AndroidIrServiceController(androidContext()) }
-    single { IrSessionController(get(), get(), get(), get(), get(), get()) }
-    viewModel { MainViewModel(get(), get()) }
+    single { IrSessionController(get(), get(), get(), get(), get(), get(), get()) }
+    viewModel { MainViewModel(get(), get(), get(), get()) }
 }

@@ -19,6 +19,11 @@ SELECT *
 FROM program
 WHERE id = ?;
 
+selectIdByNameVersion:
+SELECT id
+FROM program
+WHERE name = ? AND version = ?;
+
 -- the same name and version replaces the earlier record
 save:
 INSERT OR REPLACE INTO program (name, version, image)

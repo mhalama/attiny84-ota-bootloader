@@ -52,4 +52,49 @@
     <string name="notification_text_sending_with_file">%1$s – kolo %2$d/%3$d, stránka %4$d/%5$d</string>
     <string name="notification_action_cancel_send">Zastavit přenos</string>
     <string name="notification_action_stop_service">Ukončit službu</string>
+
+    <string name="nav_programming">Programování</string>
+    <string name="nav_devices">Zařízení</string>
+
+    <string name="active_device_label">Aktivní zařízení</string>
+    <string name="active_device_none">Žádné vybrané zařízení</string>
+    <string name="active_device_none_hint">Vyberte zařízení pro automatické načtení jeho IR nastavení a ukládání posledního nahraného programu.</string>
+    <string name="active_device_choose">Vybrat zařízení</string>
+    <string name="active_device_change">Změnit</string>
+    <string name="active_device_clear">Zrušit</string>
+    <string name="active_device_last_program">Naposledy nahráno: %1$s</string>
+
+    <string name="devices_title">Moje zařízení</string>
+    <string name="devices_empty_title">Zatím žádná zařízení</string>
+    <string name="devices_empty_message">Přidejte svá programovatelná zařízení a uložte si k nim fotku, START symbol, časování i naposledy nahraný program.</string>
+    <string name="devices_add">Přidat zařízení</string>
+    <string name="device_badge_active">Aktivní</string>
+    <string name="device_config_summary">START 0x%1$s · %2$d kHz · %3$d µs · %4$d× · %5$d ms</string>
+    <string name="device_last_program">Poslední program: %1$s</string>
+    <string name="device_last_program_with_time">Poslední program: %1$s (%2$s)</string>
+    <string name="device_no_last_program">Zatím nenahrán žádný program</string>
+    <string name="device_action_program">Programovat</string>
+    <string name="device_action_edit">Upravit</string>
+
+    <string name="device_detail_new_title">Nové zařízení</string>
+    <string name="device_detail_edit_title">Upravit zařízení</string>
+    <string name="device_name_label">Název zařízení</string>
+    <string name="device_name_error">Zadejte název zařízení</string>
+    <string name="device_photo_section">Fotografie zařízení</string>
+    <string name="device_photo_description">Fotografie zařízení</string>
+    <string name="device_photo_take">Vyfotit</string>
+    <string name="device_photo_gallery">Galerie</string>
+    <string name="device_photo_remove">Odebrat fotku</string>
+    <string name="device_photo_error">Nepodařilo se načíst fotku: %1$s</string>
+    <string name="device_config_section">IR konfigurace</string>
+    <string name="device_last_program_section">Naposledy nahraný program</string>
+    <string name="device_load_last_program">Načíst a programovat</string>
+    <string name="device_save">Uložit</string>
+    <string name="device_save_and_program">Uložit a programovat</string>
+    <string name="device_delete">Smazat zařízení</string>
+    <string name="device_delete_confirm_title">Smazat zařízení?</string>
+    <string name="device_delete_confirm_message">Opravdu chcete smazat zařízení „%1$s“ včetně jeho uložené konfigurace?</string>
+    <string name="device_delete_confirm_action">Smazat</string>
+    <string name="device_delete_cancel_action">Zrušit</string>
+    <string name="navigate_back">Zpět</string>
 </resources>

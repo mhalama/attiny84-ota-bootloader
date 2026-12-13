@@ -12,12 +12,14 @@ import cz.goedel.irsendhex.ir.Firmware
 import cz.goedel.irsendhex.service.IrSessionController
 import cz.goedel.irsendhex.socket.HexSocketServer
 import cz.goedel.irsendhex.socket.SocketServerState
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 
 data class Settings(
     val carrierHz: Int = 38_000,
@@ -53,19 +55,24 @@ sealed interface Status {
 class MainViewModel(
     private val sessionController: IrSessionController,
     programRepository: ProgramRepository,
+    private val deviceRepository: DeviceRepository,
+    val photoStorage: DevicePhotoStorage,
 ) : ViewModel() {
     private val programsError = MutableStateFlow<String?>(null)
+    private val devicesError = MutableStateFlow<String?>(null)
 
     val hasEmitter: Boolean = sessionController.hasEmitter
     val socketState: StateFlow<SocketServerState> = sessionController.socketState
     val settings: StateFlow<Settings> = sessionController.settings
     val file: StateFlow<LoadedFile?> = sessionController.file
     val status: StateFlow<Status> = sessionController.status
+    val selectedDeviceId: StateFlow<Long?> = sessionController.selectedDeviceId
 
     val databaseError: StateFlow<String?> = combine(
         sessionController.databaseError,
         programsError,
-    ) { sessionErr, listErr -> sessionErr ?: listErr }
+        devicesError,
+    ) { sessionErr, listErr, devErr -> sessionErr ?: listErr ?: devErr }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     var socketPortText by mutableStateOf(settings.value.socketPort.toString())
@@ -74,6 +81,17 @@ class MainViewModel(
     val programs: StateFlow<List<StoredProgram>> = programRepository.programs
         .catch { programsError.value = it.message ?: it.toString() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val devices: StateFlow<List<Device>> = deviceRepository.devices
+        .catch { devicesError.value = it.message ?: it.toString() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val selectedDevice: StateFlow<Device?> = combine(
+        devices,
+        selectedDeviceId,
+    ) { deviceList, activeId ->
+        if (activeId == null) null else deviceList.firstOrNull { it.id == activeId }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val validSocketPort: Int? get() = socketPortText.toIntOrNull()?.takeIf { it in 1..65535 }
 
@@ -123,5 +141,65 @@ class MainViewModel(
 
     fun onNotificationPermissionGranted() {
         sessionController.requestNotificationRefresh()
+    }
+
+    fun selectDevice(device: Device, loadLastProgram: Boolean = false) {
+        sessionController.selectDevice(device, loadLastProgram)
+    }
+
+    fun clearSelectedDevice() {
+        sessionController.clearSelectedDevice()
+    }
+
+    fun saveDevice(
+        existingId: Long?,
+        name: String,
+        photoPath: String?,
+        previousPhotoPath: String?,
+        config: Settings,
+        activate: Boolean = false,
+        onSaved: (Device) -> Unit = {},
+    ) {
+        devicesError.value = null
+        viewModelScope.launch {
+            try {
+                val id = if (existingId == null) {
+                    deviceRepository.create(name = name, photoPath = photoPath, config = config)
+                } else {
+                    deviceRepository.update(id = existingId, name = name, photoPath = photoPath, config = config)
+                    existingId
+                }
+                if (previousPhotoPath != null && previousPhotoPath != photoPath) {
+                    photoStorage.deletePhoto(previousPhotoPath)
+                }
+                val saved = deviceRepository.getById(id) ?: return@launch
+                if (activate) {
+                    sessionController.selectDevice(saved)
+                } else {
+                    sessionController.onDeviceUpdated(saved)
+                }
+                onSaved(saved)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                devicesError.value = e.message ?: e.toString()
+            }
+        }
+    }
+
+    fun deleteDevice(device: Device, onDeleted: () -> Unit = {}) {
+        devicesError.value = null
+        viewModelScope.launch {
+            try {
+                deviceRepository.delete(device.id)
+                photoStorage.deletePhoto(device.photoPath)
+                sessionController.onDeviceDeleted(device.id)
+                onDeleted()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                devicesError.value = e.message ?: e.toString()
+            }
+        }
     }
 }

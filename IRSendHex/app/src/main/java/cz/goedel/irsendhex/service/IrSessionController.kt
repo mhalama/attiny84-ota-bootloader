@@ -1,6 +1,8 @@
 package cz.goedel.irsendhex.service
 
 import android.net.Uri
+import cz.goedel.irsendhex.Device
+import cz.goedel.irsendhex.DeviceRepository
 import cz.goedel.irsendhex.HexFileLoader
 import cz.goedel.irsendhex.LoadedFile
 import cz.goedel.irsendhex.ProgramRepository
@@ -44,15 +46,18 @@ class IrSessionController(
     private val irHexSender: IrHexSender,
     private val socketServer: HexSocketServer,
     private val programRepository: ProgramRepository,
+    private val deviceRepository: DeviceRepository,
     private val serviceController: IrServiceController,
     private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val clockMs: () -> Long = System::currentTimeMillis,
     externalScope: CoroutineScope? = null,
 ) {
     private val scope: CoroutineScope = externalScope ?: CoroutineScope(SupervisorJob() + mainDispatcher)
 
     private var sendJob: Job? = null
     private var loadJob: Job? = null
+    private var storeJob: Job? = null
     private var socketJob: Job? = null
 
     private var socketDesired: Boolean = false
@@ -63,6 +68,9 @@ class IrSessionController(
 
     private val _settings = MutableStateFlow(settingsRepository.load())
     val settings: StateFlow<Settings> = _settings.asStateFlow()
+
+    private val _selectedDeviceId = MutableStateFlow(settingsRepository.loadSelectedDeviceId())
+    val selectedDeviceId: StateFlow<Long?> = _selectedDeviceId.asStateFlow()
 
     private val _file = MutableStateFlow<LoadedFile?>(null)
     val file: StateFlow<LoadedFile?> = _file.asStateFlow()
@@ -82,9 +90,87 @@ class IrSessionController(
     val sending: Boolean
         get() = _status.value is Status.Launching || _status.value is Status.Sending
 
+    init {
+        restoreSelectedDeviceConfig()
+    }
+
+    private fun restoreSelectedDeviceConfig() {
+        val deviceId = _selectedDeviceId.value ?: return
+        scope.launch(mainDispatcher) {
+            try {
+                val device = deviceRepository.getById(deviceId)
+                if (device != null) {
+                    val merged = device.toSettings(_settings.value.socketPort)
+                    _settings.value = merged
+                    settingsRepository.save(merged)
+                } else {
+                    clearSelectedDevice()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Keep loaded preferences if DB lookup fails during startup.
+            }
+        }
+    }
+
     fun updateSettings(new: Settings) {
         _settings.value = new
         settingsRepository.save(new)
+        val activeDeviceId = _selectedDeviceId.value
+        if (activeDeviceId != null && new.startSymbolValue != null) {
+            scope.launch(mainDispatcher) {
+                try {
+                    deviceRepository.updateConfig(activeDeviceId, new)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _databaseError.value = e.message ?: e.toString()
+                }
+            }
+        }
+    }
+
+    /** Activates a saved device and applies its IR configuration to the programming tab. */
+    fun selectDevice(device: Device) {
+        if (sending) return
+        _selectedDeviceId.value = device.id
+        settingsRepository.saveSelectedDeviceId(device.id)
+        val merged = device.toSettings(_settings.value.socketPort)
+        _settings.value = merged
+        settingsRepository.save(merged)
+    }
+
+    /** Activates a device and optionally loads its last uploaded program from the database. */
+    fun selectDevice(device: Device, loadLastProgram: Boolean) {
+        selectDevice(device)
+        if (loadLastProgram && device.lastProgramId != null && !sending) {
+            select(device.lastProgramId)
+        }
+    }
+
+    /** Detaches the active device while keeping current standalone settings. */
+    fun clearSelectedDevice() {
+        if (sending) return
+        _selectedDeviceId.value = null
+        settingsRepository.saveSelectedDeviceId(null)
+    }
+
+    /** Synchronizes settings when the currently selected device is edited in the Devices tab. */
+    fun onDeviceUpdated(device: Device) {
+        if (_selectedDeviceId.value == device.id && !sending) {
+            val merged = device.toSettings(_settings.value.socketPort)
+            _settings.value = merged
+            settingsRepository.save(merged)
+        }
+    }
+
+    /** Clears active selection if the selected device was deleted. */
+    fun onDeviceDeleted(deviceId: Long) {
+        if (_selectedDeviceId.value == deviceId) {
+            _selectedDeviceId.value = null
+            settingsRepository.saveSelectedDeviceId(null)
+        }
     }
 
     fun startSocketServer(port: Int = _settings.value.socketPort) {
@@ -155,10 +241,10 @@ class IrSessionController(
     }
 
     fun send() {
-        val firmware = _file.value?.firmware ?: return
+        val loaded = _file.value ?: return
         val config = _settings.value
         if (!hasEmitter || config.startSymbolValue == null || sendJob?.isActive == true) return
-        launchSend(firmware, config)
+        launchSend(loaded, config)
     }
 
     fun cancelSend() {
@@ -184,7 +270,7 @@ class IrSessionController(
     /** Saving is independent of sending; a database error must not block it. */
     private fun store(loaded: LoadedFile) {
         _databaseError.value = null
-        scope.launch(mainDispatcher) {
+        storeJob = scope.launch(mainDispatcher) {
             try {
                 programRepository.save(loaded)
             } catch (e: CancellationException) {
@@ -221,20 +307,24 @@ class IrSessionController(
                     HexReceiveResult.Rejected(msg)
                 )
             }
-            launchSend(firmware, config)
+            launchSend(loaded, config)
         }
         return deferred.await()
     }
 
-    private fun launchSend(firmware: Firmware, config: Settings): CompletableDeferred<HexReceiveResult> {
+    private fun launchSend(loaded: LoadedFile, config: Settings): CompletableDeferred<HexReceiveResult> {
         val result = CompletableDeferred<HexReceiveResult>()
+        val targetDeviceId = _selectedDeviceId.value
         _status.value = Status.Launching
         sendingActive = true
         updateKeepAlive()
         sendJob = scope.launch(mainDispatcher) {
             try {
-                irHexSender.send(firmware, config) { newStatus ->
+                irHexSender.send(loaded.firmware, config) { newStatus ->
                     _status.value = newStatus
+                }
+                if (targetDeviceId != null) {
+                    recordUploadOnDevice(targetDeviceId, loaded)
                 }
                 result.complete(HexReceiveResult.Sent)
             } catch (e: CancellationException) {
@@ -251,6 +341,25 @@ class IrSessionController(
             }
         }
         return result
+    }
+
+    private suspend fun recordUploadOnDevice(deviceId: Long, loaded: LoadedFile) {
+        try {
+            storeJob?.join()
+            val info = loaded.appInfo
+            val programId = info?.let { programRepository.findId(it.name, it.version) }
+            val programName = info?.let { "${it.name} ${it.version}" } ?: loaded.name
+            deviceRepository.recordLastProgram(
+                id = deviceId,
+                programId = programId,
+                programName = programName,
+                uploadedAt = clockMs(),
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _databaseError.value = e.message ?: e.toString()
+        }
     }
 
     private fun updateKeepAlive() {

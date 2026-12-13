@@ -1,0 +1,73 @@
+-- Programmable devices with custom name, photo, IR settings, and last uploaded program.
+CREATE TABLE device (
+    id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    photoPath TEXT,
+    carrierHz INTEGER NOT NULL,
+    rounds INTEGER NOT NULL,
+    gapMs INTEGER NOT NULL,
+    bitUs INTEGER NOT NULL,
+    startSymbol TEXT NOT NULL,
+    lastProgramId INTEGER,
+    lastProgramName TEXT,
+    lastProgramUploadedAt INTEGER
+);
+
+selectAll:
+SELECT *
+FROM device
+ORDER BY name COLLATE NOCASE ASC, id ASC;
+
+selectById:
+SELECT *
+FROM device
+WHERE id = ?;
+
+insert:
+INSERT INTO device (
+    name,
+    photoPath,
+    carrierHz,
+    rounds,
+    gapMs,
+    bitUs,
+    startSymbol,
+    lastProgramId,
+    lastProgramName,
+    lastProgramUploadedAt
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+lastInsertRowId:
+SELECT last_insert_rowid();
+
+updateDetails:
+UPDATE device
+SET name = ?,
+    photoPath = ?,
+    carrierHz = ?,
+    rounds = ?,
+    gapMs = ?,
+    bitUs = ?,
+    startSymbol = ?
+WHERE id = ?;
+
+updateConfig:
+UPDATE device
+SET carrierHz = ?,
+    rounds = ?,
+    gapMs = ?,
+    bitUs = ?,
+    startSymbol = ?
+WHERE id = ?;
+
+updateLastProgram:
+UPDATE device
+SET lastProgramId = ?,
+    lastProgramName = ?,
+    lastProgramUploadedAt = ?
+WHERE id = ?;
+
+deleteById:
+DELETE FROM device
+WHERE id = ?;

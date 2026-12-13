@@ -6,6 +6,8 @@ import androidx.core.content.edit
 interface SettingsRepository {
     fun load(): Settings
     fun save(settings: Settings)
+    fun loadSelectedDeviceId(): Long? = null
+    fun saveSelectedDeviceId(deviceId: Long?) = Unit
 }
 
 class SharedPreferencesSettingsRepository(
@@ -32,5 +34,22 @@ class SharedPreferencesSettingsRepository(
             if (settings.startSymbolValue != null) putString("startSymbol", settings.startSymbol)
             if (settings.socketPort in 1..65535) putInt("socketPort", settings.socketPort)
         }
+    }
+
+    override fun loadSelectedDeviceId(): Long? =
+        if (prefs.contains(KEY_SELECTED_DEVICE_ID)) prefs.getLong(KEY_SELECTED_DEVICE_ID, -1L).takeIf { it >= 0L } else null
+
+    override fun saveSelectedDeviceId(deviceId: Long?) {
+        prefs.edit {
+            if (deviceId != null) {
+                putLong(KEY_SELECTED_DEVICE_ID, deviceId)
+            } else {
+                remove(KEY_SELECTED_DEVICE_ID)
+            }
+        }
+    }
+
+    companion object {
+        private const val KEY_SELECTED_DEVICE_ID = "selectedDeviceId"
     }
 }
