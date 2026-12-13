@@ -3,7 +3,8 @@ MCU     = attiny84
 # for recommended values see README.md
 # 4655 1177 1C97 28BB 345B 44EB 519B 5CAC 68C7
 # START_SYMBOL = 0x1C97 # Older longer
-START_SYMBOL = 0x4655 # New longer
+# START_SYMBOL = 0x4655 # New longer
+START_SYMBOL = 0x28BB
 
 ASFLAGS = -mmcu=$(MCU) -nostartfiles -nostdlib -DSTART_SYMBOL=$(START_SYMBOL)
 
