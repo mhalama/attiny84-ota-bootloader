@@ -11,9 +11,11 @@ build:
 flash: build
 	picotool load -f -x $(BUILD)/rfgwpico.uf2
 
-# decoder is shared with ../pico
-test:
-	$(MAKE) -C ../pico test
+# host test of the decoder; the packet encoder comes from the sensor firmware
+test: sensor_rx_test.c ask_rx.c sensor_msg.c speck.c ../attiny/sensor/proto.c
+	@mkdir -p $(BUILD)
+	gcc -O1 -Wall -Wextra -I. -o $(BUILD)/sensor_rx_test $^
+	$(BUILD)/sensor_rx_test
 
 clean:
 	rm -rf $(BUILD)

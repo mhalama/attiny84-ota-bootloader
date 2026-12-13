@@ -28,10 +28,7 @@ if("${MQTT_HEARTBEAT_S}" STREQUAL "")
     set(MQTT_HEARTBEAT_S 60)
 endif()
 
-# decoder and protocol are shared with ../pico
-set(COMMON ${CMAKE_CURRENT_LIST_DIR}/../pico)
-add_executable(rfgwpico main.c mqtt.c ha.c
-    ${COMMON}/ask_rx.c ${COMMON}/sensor_msg.c ${COMMON}/speck.c)
+add_executable(rfgwpico main.c mqtt.c ha.c ask_rx.c sensor_msg.c speck.c)
 
 target_compile_definitions(rfgwpico PRIVATE MQTT_HEARTBEAT_S=${MQTT_HEARTBEAT_S})
 foreach(var WIFI_SSID WIFI_PASSWORD MQTT_URI MQTT_USER MQTT_PASSWORD MQTT_TOPIC MQTT_HA_PREFIX)
@@ -39,8 +36,7 @@ foreach(var WIFI_SSID WIFI_PASSWORD MQTT_URI MQTT_USER MQTT_PASSWORD MQTT_TOPIC 
 endforeach()
 
 # local directory first, so that the lwipopts.h here is used
-target_include_directories(rfgwpico PRIVATE ${CMAKE_CURRENT_LIST_DIR} ${COMMON}
-    ${CMAKE_CURRENT_LIST_DIR}/../rfgw8266/main)       # liion.h
+target_include_directories(rfgwpico PRIVATE ${CMAKE_CURRENT_LIST_DIR})
 
 target_link_libraries(rfgwpico
     pico_stdlib

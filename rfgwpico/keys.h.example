@@ -1,0 +1,9 @@
+// Key shared with the sensor (../attiny/sensor/main.c, array `key`).
+// Copy to keys.h and fill in your own key; keys.h is not in git.
+#ifndef KEYS_H
+#define KEYS_H
+#include <stdint.h>
+static const uint32_t SENSOR_KEY[4] = {
+    0x00000000, 0x00000000, 0x00000000, 0x00000000
+};
+#endif

@@ -22,7 +22,9 @@ The Pico pins are not 5 V tolerant, so power the module from 3V3.
     make flash
     picocom /dev/ttyACM0               # log output
 
-The key is in `../pico/keys.h` and must match `../attiny/sensor/main.c`.
+The key is in `keys.h` (not in git) and must match `../attiny/sensor/main.c`;
+create it with `cp keys.h.example keys.h` and fill in your key.
+`make test` runs the decoder test on the host.
 
 ## MQTT (default topic `rfgwpico`)
 
