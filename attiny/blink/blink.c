@@ -39,6 +39,6 @@ int main(void)
 
     for (;;) {
         PORTB ^= _BV(PB1);      /* toggles the LED */
-        _delay_ms(150);
+        _delay_ms(50);
     }
 }
