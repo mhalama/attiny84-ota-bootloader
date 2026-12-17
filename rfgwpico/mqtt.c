@@ -19,6 +19,7 @@ static uint16_t port = 1883;
 static ip_addr_t broker;
 static volatile bool resolved, online_pending;
 static unsigned rx_count, frame_count;     // new messages / all copies
+static unsigned ble_count, ble_frame_count, ble_bad; // the same for the BLE chips; rejected
 
 // mqtt://host[:port]
 static bool parse_uri(const char *uri) {
@@ -110,9 +111,10 @@ static void heartbeat(void) {
     if (cyw43_wifi_get_rssi(&cyw43_state, &rssi) != 0) rssi = 0;
     char json[128];
     snprintf(json, sizeof json,
-             "{\"uptime\":%lu,\"rssi\":%ld,\"rx\":%u,\"frames\":%u}",
+             "{\"uptime\":%lu,\"rssi\":%ld,\"rx\":%u,\"frames\":%u,"
+             "\"ble\":%u,\"ble_frames\":%u,\"ble_bad\":%u}",
              (unsigned long)(time_us_64() / 1000000), (long)rssi,
-             rx_count, frame_count);
+             rx_count, frame_count, ble_count, ble_frame_count, ble_bad);
     // also restores the retained status in case the broker lost it
     publish(STATUS_TOPIC, "online", 1, 1);
     publish(MQTT_TOPIC "/heartbeat", json, 0, 0);
@@ -144,6 +146,38 @@ void mqtt_poll(void) {
 
 void mqtt_count_frame(void) {
     frame_count++;
+}
+
+void mqtt_count_ble_frame(void) {
+    ble_frame_count++;
+}
+
+void mqtt_count_ble_bad(void) {
+    ble_bad++;
+}
+
+// 'S' (authenticated event): MQTT_TOPIC/ble/<id>, 'L' (log): MQTT_TOPIC/ble/<id>/log
+void mqtt_publish_ble(const ble_msg_t *m, int rssi) {
+    ble_count++;
+    if (!client || !is_connected()) {
+        if (client) printf("mqtt: not connected, message dropped\n");
+        return;
+    }
+    char topic[sizeof(MQTT_TOPIC) + 16], json[128];
+    if (m->type == 'L') {
+        snprintf(topic, sizeof topic, "%s/ble/%04x/log", MQTT_TOPIC, m->device);
+        snprintf(json, sizeof json, "{\"text\":\"%s\",\"rssi\":%d}", m->text, rssi);
+    } else {
+        ha_announce_ble(publish, m->device);
+        char vb[24] = "";
+        if (m->vbat_mv)
+            snprintf(vb, sizeof vb, ",\"vbat\":%u.%02u", m->vbat_mv / 1000, m->vbat_mv % 1000 / 10);
+        snprintf(topic, sizeof topic, "%s/ble/%04x", MQTT_TOPIC, m->device);
+        snprintf(json, sizeof json, "{\"counter\":%lu,\"event\":%u,\"wakes\":%u%s,\"rssi\":%d}",
+                 (unsigned long)m->counter, m->event, m->arg, vb, rssi);
+    }
+    printf("mqtt: %s %s\n", topic, json);
+    if (!publish(topic, json, 1, 0)) printf("mqtt: publish failed\n");
 }
 
 void mqtt_publish_msg(const sensor_msg_t *m) {

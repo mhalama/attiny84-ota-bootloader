@@ -3,7 +3,11 @@
 #ifndef KEYS_H
 #define KEYS_H
 #include <stdint.h>
-static const uint32_t SENSOR_KEY[4] = {
+static const uint32_t __attribute__((unused)) SENSOR_KEY[4] = {
+    0x00000000, 0x00000000, 0x00000000, 0x00000000
+};
+// Key of the BLE events (../bootloaderf24/blink_sleep/keys.h, array BLE_KEY).
+static const uint32_t __attribute__((unused)) BLE_KEY[4] = {
     0x00000000, 0x00000000, 0x00000000, 0x00000000
 };
 #endif

@@ -28,7 +28,7 @@ if("${MQTT_HEARTBEAT_S}" STREQUAL "")
     set(MQTT_HEARTBEAT_S 60)
 endif()
 
-add_executable(rfgwpico main.c mqtt.c ha.c ask_rx.c sensor_msg.c speck.c)
+add_executable(rfgwpico main.c mqtt.c ha.c ask_rx.c sensor_msg.c speck.c ble_rx.c ble_msg.c)
 
 target_compile_definitions(rfgwpico PRIVATE MQTT_HEARTBEAT_S=${MQTT_HEARTBEAT_S})
 foreach(var WIFI_SSID WIFI_PASSWORD MQTT_URI MQTT_USER MQTT_PASSWORD MQTT_TOPIC MQTT_HA_PREFIX)
@@ -44,9 +44,27 @@ target_link_libraries(rfgwpico
     pico_lwip_mqtt
     pico_multicore
     pico_unique_id
+    pico_btstack_ble
+    pico_btstack_cyw43
     hardware_watchdog
 )
 
 pico_enable_stdio_usb(rfgwpico 1)
 pico_enable_stdio_uart(rfgwpico 0)
 pico_add_extra_outputs(rfgwpico)
+
+# Experiment: BLE scan next to Wi-Fi (see ble_scan.c)
+add_executable(ble_scan ble_scan.c)
+foreach(var WIFI_SSID WIFI_PASSWORD)
+    target_compile_definitions(ble_scan PRIVATE "${var}=\"${${var}}\"")
+endforeach()
+target_include_directories(ble_scan PRIVATE ${CMAKE_CURRENT_LIST_DIR})
+target_link_libraries(ble_scan
+    pico_stdlib
+    pico_cyw43_arch_lwip_threadsafe_background
+    pico_btstack_ble
+    pico_btstack_cyw43
+)
+pico_enable_stdio_usb(ble_scan 1)
+pico_enable_stdio_uart(ble_scan 0)
+pico_add_extra_outputs(ble_scan)

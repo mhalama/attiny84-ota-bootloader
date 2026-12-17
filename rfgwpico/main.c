@@ -5,6 +5,8 @@
 #include "pico/cyw43_arch.h"
 #include "hardware/watchdog.h"
 #include "ask_rx.h"
+#include "ble_msg.h"
+#include "ble_rx.h"
 #include "mqtt.h"
 #include "sensor_msg.h"
 
@@ -69,6 +71,8 @@ int main(void) {
     cyw43_arch_enable_sta_mode();
     wifi_connect();
     mqtt_init();
+    ble_msg_reset();
+    ble_rx_init();
     watchdog_enable(8000, true);
 
     absolute_time_t led_off = get_absolute_time();
@@ -91,6 +95,27 @@ int main(void) {
             case MSG_REPLAY:  break;            // another copy of the same packet
             case MSG_BAD_KEY: printf("433: frame with CRC OK, but wrong key\n"); break;
             case MSG_BAD_LEN: printf("433: unknown length %u\n", f.len); break;
+            }
+        }
+        ble_report_t b;
+        while (ble_rx_get(&b)) {
+            ble_msg_t m;
+            mqtt_count_ble_frame();
+            switch (ble_msg_decode(b.data, b.len, to_ms_since_boot(get_absolute_time()), &m)) {
+            case BLE_MSG_OK:
+                if (m.type == 'S')
+                    printf("ble: dev %04x #%lu ev 0x%02x wakes %u rssi %d\n", m.device,
+                           (unsigned long)m.counter, m.event, m.arg, b.rssi);
+                else
+                    printf("ble: dev %04x \"%s\" rssi %d\n", m.device, m.text, b.rssi);
+                cyw43_arch_gpio_put(CYW43_WL_GPIO_LED_PIN, 1);
+                led_off = make_timeout_time_ms(LED_MS);
+                mqtt_publish_ble(&m, b.rssi);
+                break;
+            case BLE_MSG_BAD_KEY: mqtt_count_ble_bad(); printf("ble: event with a wrong key\n"); break;
+            case BLE_MSG_REPLAY:  mqtt_count_ble_bad(); printf("ble: event with an old counter\n"); break;
+            case BLE_MSG_COPY:
+            case BLE_MSG_IGNORE:  break;
             }
         }
         if (time_reached(led_off)) {
