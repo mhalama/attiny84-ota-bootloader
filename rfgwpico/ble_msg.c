@@ -10,6 +10,8 @@
 #define EVENT_LEN      16
 #define EVENT_MAGIC    0xB1E5A55AUL
 #define EVENT_VBAT_MV  20
+#define ACK_INDEX      0xFFFC
+#define ACK_MAGIC      0xA5C0DE1BUL
 #define COPY_WINDOW_MS 2000
 #define RECENT         8
 
@@ -117,4 +119,44 @@ ble_status_t ble_msg_decode(const uint8_t *adv, uint8_t len, uint32_t now_ms, bl
     if (d[0] == 'L') return decode_log(d, n, now_ms, m);
     if (d[0] == 'S') return decode_event(d, n, m);
     return BLE_MSG_IGNORE;
+}
+
+static uint16_t crc16_ccitt(const uint8_t *p, uint8_t n) {      // init 0xFFFF, as the phone's frames
+    uint16_t crc = 0xFFFF;
+    while (n--) {
+        crc ^= (uint16_t)*p++ << 8;
+        for (uint8_t i = 0; i < 8; i++) crc = crc & 0x8000 ? (crc << 1) ^ 0x1021 : crc << 1;
+    }
+    return crc;
+}
+
+static void put32(uint8_t *p, uint32_t v) {
+    for (uint8_t i = 0; i < 4; i++) p[i] = v >> (8 * i);
+}
+
+uint8_t ble_ack_adv(uint16_t device, uint32_t counter, uint8_t flags, uint8_t out[BLE_ACK_ADV_LEN]) {
+    uint32_t x1 = counter, y1 = device | (uint32_t)flags << 16;
+    uint32_t x2 = ACK_MAGIC, y2 = x1 ^ y1;
+    speck_encrypt(BLE_KEY, &x1, &y1);
+    x2 ^= x1; y2 ^= y1;                             // CBC
+    speck_encrypt(BLE_KEY, &x2, &y2);
+
+    // one manufacturer structure of 23 B: company 0xFFFF, index, 16 B of data, CRC16
+    out[0] = 23;
+    out[1] = AD_MANUFACTURER;
+    out[2] = out[3] = MAGIC & 0xFF;
+    out[4] = ACK_INDEX & 0xFF;
+    out[5] = ACK_INDEX >> 8;
+    uint8_t *d = out + 6;
+    d[0] = device;
+    d[1] = device >> 8;
+    d[2] = flags;
+    d[3] = 0;
+    put32(d + 4, counter);
+    put32(d + 8, x2);
+    put32(d + 12, y2);
+    uint16_t crc = crc16_ccitt(out + 2, 20);        // company, index and data
+    out[22] = crc;
+    out[23] = crc >> 8;
+    return BLE_ACK_ADV_LEN;
 }

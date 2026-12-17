@@ -4,6 +4,9 @@
 #include "ble_msg.h"
 #include "keys.h"
 #include "event.h"      // ../../bootloaderf24/blink_sleep: the encoder of the chips
+#include "ble.h"        // ../../bootloaderf24/bootloader: the receiver of the chips
+
+void nrf24_send(uint8_t rf_ch, const uint8_t *data, uint8_t len) { (void)rf_ch; (void)data; (void)len; }
 
 static int failures;
 #define CHECK(cond) do { if (!(cond)) { printf("FAIL line %d: %s\n", __LINE__, #cond); failures++; } } while (0)
@@ -129,6 +132,53 @@ int main(void) {
     CHECK(ble_msg_decode(adv, len, 90, &m) == BLE_MSG_BAD_KEY);
     len = build(0xFFFF, ev, 10, 0);                                     // too short
     CHECK(ble_msg_decode(adv, len, 100, &m) == BLE_MSG_IGNORE);
+
+    // acknowledgement: built by the gateway, checked as the chip checks it
+    uint8_t ackadv[BLE_ACK_ADV_LEN];
+    const uint16_t ids[] = { 0x0100, 0x0101, 0xFFFE };
+    const uint32_t counters[] = { 0, 1, 1000, 0xFFFFFFFFu };
+    for (int i = 0; i < 3; i++) for (int j = 0; j < 4; j++) for (uint8_t flags = 0; flags < 2; flags++) {
+        CHECK(ble_ack_adv(ids[i], counters[j], flags, ackadv) == BLE_ACK_ADV_LEN);
+        uint8_t expected[ACK_LEN];
+        ack_build(BLE_KEY, counters[j], ids[i], flags, expected);       // the chip's code
+        CHECK(memcmp(expected, ackadv + 6, ACK_LEN) == 0);
+
+        // over the air as the nRF24 of the chip gets it; the bootloader's decoder must accept it
+        uint8_t air[48];
+        ble_build_adv(air, ackadv + 4, 20, 37);                         // index, data, CRC16
+        uint8_t raw[BLE_RX_LEN];
+        memcpy(raw, air, sizeof raw);
+        CHECK(ble_decode_frame(raw) == 1);
+        CHECK(raw[BLE_OFF_INDEX] == (ACK_INDEX & 0xFF) && raw[BLE_OFF_INDEX + 1] == (ACK_INDEX >> 8));
+        CHECK(memcmp(raw + BLE_OFF_DATA, expected, ACK_LEN) == 0);
+    }
+    // the chip accepts only the right counter, device, flags and key, and no changed bit
+    ble_ack_adv(0x0100, 77, ACK_STAY_AWAKE, ackadv);
+    const uint8_t *tag = ackadv + 6;
+    int tampered = 0;
+    for (int byte = 0; byte < ACK_LEN; byte++) {
+        for (int bit = 0; bit < 8; bit++) {
+            uint8_t t[ACK_LEN], expected[ACK_LEN];
+            memcpy(t, tag, ACK_LEN);
+            t[byte] ^= 1 << bit;
+            ack_build(BLE_KEY, 77, 0x0100, t[2], expected);
+            if (memcmp(expected, t, ACK_LEN) == 0) tampered++;
+        }
+    }
+    CHECK(tampered == 0);
+    uint8_t expected[ACK_LEN];
+    ack_build(BLE_KEY, 78, 0x0100, ACK_STAY_AWAKE, expected);           // the next event
+    CHECK(memcmp(expected, tag, ACK_LEN) != 0);
+    ack_build(BLE_KEY, 77, 0x0101, ACK_STAY_AWAKE, expected);           // another chip
+    CHECK(memcmp(expected, tag, ACK_LEN) != 0);
+    ack_build(other_key, 77, 0x0100, ACK_STAY_AWAKE, expected);
+    CHECK(memcmp(expected, tag, ACK_LEN) != 0);
+    // the acknowledgement is not an event and the gateway does not take it for one
+    CHECK(ble_msg_decode(ackadv, BLE_ACK_ADV_LEN, 5, &m) == BLE_MSG_IGNORE);
+    // the tag of an acknowledgement is never the first block of an event with the same fields
+    uint8_t evt[EVENT_LEN];
+    event_build(BLE_KEY, 77, 0x0100, ACK_STAY_AWAKE, 0, 0, evt);
+    CHECK(memcmp(evt, tag + 8, 8) != 0 && memcmp(evt + 8, tag + 8, 8) != 0);
 
     printf(failures ? "ble_msg: %d FAILED\n" : "ble_msg: OK\n", failures);
     return failures != 0;

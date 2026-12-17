@@ -5,6 +5,7 @@
 #define HAVE_EMBEDDED_TIME_MS
 #define HAVE_ASSERT
 #define ENABLE_LE_CENTRAL
+#define ENABLE_LE_PERIPHERAL        // advertising: the acknowledgements (ble_tx.c)
 #define ENABLE_LOG_ERROR
 #define ENABLE_PRINTF_HEXDUMP
 #define ENABLE_SOFTWARE_AES128

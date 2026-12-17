@@ -30,4 +30,11 @@ typedef enum {
 // adv = the advertising data (AD structures) of one report; now_ms = a monotonic clock.
 ble_status_t ble_msg_decode(const uint8_t *adv, uint8_t len, uint32_t now_ms, ble_msg_t *m);
 void ble_msg_reset(void);
+
+// Acknowledgement of an event, for the chip (format: ../../bootloaderf24/blink_sleep/event.h).
+// Fills the advertising data that the bootloader API of the chip accepts as a frame of the
+// phone (index 0xFFFC); returns the length, BLE_ACK_ADV_LEN.
+#define BLE_ACK_ADV_LEN     24
+#define BLE_ACK_STAY_AWAKE  0x01    // flag: the chip stays awake and listens for a while
+uint8_t ble_ack_adv(uint16_t device, uint32_t counter, uint8_t flags, uint8_t out[BLE_ACK_ADV_LEN]);
 #endif

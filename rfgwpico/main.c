@@ -7,6 +7,7 @@
 #include "ask_rx.h"
 #include "ble_msg.h"
 #include "ble_rx.h"
+#include "ble_tx.h"
 #include "mqtt.h"
 #include "sensor_msg.h"
 
@@ -111,10 +112,13 @@ int main(void) {
                 cyw43_arch_gpio_put(CYW43_WL_GPIO_LED_PIN, 1);
                 led_off = make_timeout_time_ms(LED_MS);
                 mqtt_publish_ble(&m, b.rssi);
+                if (m.type == 'S') ble_tx_ack(m.device, m.counter);
                 break;
             case BLE_MSG_BAD_KEY: mqtt_count_ble_bad(); printf("ble: event with a wrong key\n"); break;
             case BLE_MSG_REPLAY:  mqtt_count_ble_bad(); printf("ble: event with an old counter\n"); break;
-            case BLE_MSG_COPY:
+            case BLE_MSG_COPY:                  // the chip did not hear the acknowledgement
+                if (m.type == 'S') ble_tx_ack(m.device, m.counter);
+                break;
             case BLE_MSG_IGNORE:  break;
             }
         }
