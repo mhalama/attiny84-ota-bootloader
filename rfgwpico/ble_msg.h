@@ -31,7 +31,7 @@ typedef enum {
 ble_status_t ble_msg_decode(const uint8_t *adv, uint8_t len, uint32_t now_ms, ble_msg_t *m);
 void ble_msg_reset(void);
 
-// Acknowledgement of an event, for the chip (format: ../../bootloaderf24/blink_sleep/event.h).
+// Acknowledgement of an event, for the chip (format: ../../bootloaderf24/bootloader/event.h).
 // Fills the advertising data that the bootloader API of the chip accepts as a frame of the
 // phone (index 0xFFFC); returns the length, BLE_ACK_ADV_LEN.
 #define BLE_ACK_ADV_LEN     24

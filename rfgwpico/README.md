@@ -47,7 +47,7 @@ The chip sends an event several times until it is acknowledged; the copies are d
 **Acknowledgement.** For every valid event, a copy included, the gateway advertises for 150 ms
 (on channel 37, the only one the chip listens on) a frame with index `0xFFFC`: chip ID, flags,
 the counter of the event and a Speck tag with `BLE_KEY` (`ble_tx.c`; the format is in
-`../../bootloaderf24/blink_sleep/event.h`). The first acknowledgement lets the chip sleep.
+`../../bootloaderf24/bootloader/event.h`). The first acknowledgement lets the chip sleep.
 `make test` checks it with the chip's own code and the receiver of its bootloader. If two chips
 send at the same moment the later acknowledgement wins and the other chip repeats.
 `ble_tx_stay_awake(id, true)` (id 0xFFFF = all) sets the flag that keeps the chip awake and

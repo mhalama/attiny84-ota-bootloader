@@ -3,7 +3,7 @@
 #include <string.h>
 #include "ble_msg.h"
 #include "keys.h"
-#include "event.h"      // ../../bootloaderf24/blink_sleep: the encoder of the chips
+#include "crypto.h"    // ../../bootloaderf24/bootloader: the encoder of the chips (event.h too)
 #include "ble.h"        // ../../bootloaderf24/bootloader: the receiver of the chips
 
 void nrf24_send(uint8_t rf_ch, const uint8_t *data, uint8_t len) { (void)rf_ch; (void)data; (void)len; }
