@@ -7,7 +7,7 @@ PHONE_IP    ?= 192.168.15.60
 SOCKET_PORT ?= 5555
 # Device ID of the chip (see make flash ID=... in bootloader/). The app first switches the running
 # program into the bootloader with it. ID= (empty) leaves that out: reset the chip by hand.
-ID          ?= 0x0100
+ID          ?= 0x0102
 
 all: blink.hex
 	avr-size blink.elf
