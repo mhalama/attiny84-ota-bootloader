@@ -1,8 +1,8 @@
 BINARY = blikni
 
 # The deploy target can be overridden: make deploy DEPLOY_HOST=user@server
-DEPLOY_HOST    ?= martin@norasrv
-DEPLOY_DIR     ?= /home/martin/blikni
+DEPLOY_HOST    ?= user@server
+DEPLOY_DIR     ?= blikni
 DEPLOY_SERVICE ?= blikni
 DEPLOY_PORT    ?= 8092
 DEPLOY_STAMP   := $(shell date +%Y%m%d)

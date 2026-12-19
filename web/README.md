@@ -25,12 +25,12 @@ internet access.
 `internal/proto` ports the encryption from `../rf433/sensor` to Go for the demo
 on the sensor page. A test compares its output with the firmware code.
 
-## Deploying to norasrv
+## Deploying to a server
 
 ```sh
 make server-setup    # first time and after changing deploy/blikni.service
 make deploy          # tests, build, upload and service restart
 ```
 
-The `blikni` service (systemd `--user`) runs from `/home/martin/blikni` and
+The `blikni` service (systemd `--user`) runs from `~/blikni` (`DEPLOY_DIR`) and
 listens on port 8092 on all interfaces. Log: `journalctl --user -u blikni`.
