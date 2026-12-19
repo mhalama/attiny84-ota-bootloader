@@ -7,12 +7,20 @@ import cz.goedel.irsendhex.HexFileLoader
 import cz.goedel.irsendhex.LoadedFile
 import cz.goedel.irsendhex.ProgramRepository
 import cz.goedel.irsendhex.Settings
+import cz.goedel.irsendhex.Transport
+import cz.goedel.irsendhex.Progress
 import cz.goedel.irsendhex.SettingsRepository
 import cz.goedel.irsendhex.Status
 import cz.goedel.irsendhex.ir.Firmware
 import cz.goedel.irsendhex.ir.IrHexSender
+import cz.goedel.irsendhex.nrf24.DeviceLog
+import cz.goedel.irsendhex.nrf24.FrameProtocol
+import cz.goedel.irsendhex.nrf24.TransferRepository
+import cz.goedel.irsendhex.nrf24.TransferState
+import cz.goedel.irsendhex.nrf24.Uploader
 import cz.goedel.irsendhex.socket.HexReceiveResult
 import cz.goedel.irsendhex.socket.HexSocketServer
+import cz.goedel.irsendhex.socket.Rf24Target
 import cz.goedel.irsendhex.socket.SocketServerState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -24,6 +32,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -36,7 +45,7 @@ interface IrServiceController {
 }
 
 /**
- * Application-wide manager of the running TCP socket server and IR transfer.
+ * Application-wide manager of the running TCP socket server, the IR or NRF24 transfer and the device log.
  * Lives independently of MainActivity / MainViewModel so that the transfer and the
  * server survive the screen turning off, going to the background and activity recreation.
  */
@@ -48,6 +57,9 @@ class IrSessionController(
     private val programRepository: ProgramRepository,
     private val deviceRepository: DeviceRepository,
     private val serviceController: IrServiceController,
+    private val rf24Uploader: Uploader,
+    private val rf24Repository: TransferRepository,
+    private val deviceLog: DeviceLog,
     private val mainDispatcher: CoroutineDispatcher = Dispatchers.Main.immediate,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val clockMs: () -> Long = System::currentTimeMillis,
@@ -64,6 +76,10 @@ class IrSessionController(
     private var sendingActive: Boolean = false
 
     val hasEmitter: Boolean = irHexSender.hasEmitter
+
+    /** The log (transfers of both kinds and the messages of the chips) and the NRF24 transfer state. */
+    val rf24State: StateFlow<TransferState> = rf24Repository.state
+    val deviceLogEnabled: StateFlow<Boolean> = deviceLog.enabled
     val socketState: StateFlow<SocketServerState> = socketServer.state
 
     private val _settings = MutableStateFlow(settingsRepository.load())
@@ -92,7 +108,16 @@ class IrSessionController(
 
     init {
         restoreSelectedDeviceConfig()
+        // the service keeps the BLE scan alive; the log also switches itself off when scanning fails
+        scope.launch(mainDispatcher) { deviceLog.enabled.drop(1).collect { updateKeepAlive() } }
     }
+
+    /** Switches the listening for the messages of the chips (BLE scanning) on or off. */
+    fun setDeviceLog(enabled: Boolean) {
+        if (enabled) deviceLog.enable() else deviceLog.disable()
+    }
+
+    fun clearLog() = rf24Repository.update { it.copy(log = emptyList()) }
 
     private fun restoreSelectedDeviceConfig() {
         val deviceId = _selectedDeviceId.value ?: return
@@ -100,7 +125,7 @@ class IrSessionController(
             try {
                 val device = deviceRepository.getById(deviceId)
                 if (device != null) {
-                    val merged = device.toSettings(_settings.value.socketPort)
+                    val merged = device.toSettings(_settings.value)
                     _settings.value = merged
                     settingsRepository.save(merged)
                 } else {
@@ -136,7 +161,7 @@ class IrSessionController(
         if (sending) return
         _selectedDeviceId.value = device.id
         settingsRepository.saveSelectedDeviceId(device.id)
-        val merged = device.toSettings(_settings.value.socketPort)
+        val merged = device.toSettings(_settings.value)
         _settings.value = merged
         settingsRepository.save(merged)
     }
@@ -159,7 +184,7 @@ class IrSessionController(
     /** Synchronizes settings when the currently selected device is edited in the Devices tab. */
     fun onDeviceUpdated(device: Device) {
         if (_selectedDeviceId.value == device.id && !sending) {
-            val merged = device.toSettings(_settings.value.socketPort)
+            val merged = device.toSettings(_settings.value)
             _settings.value = merged
             settingsRepository.save(merged)
         }
@@ -243,8 +268,25 @@ class IrSessionController(
     fun send() {
         val loaded = _file.value ?: return
         val config = _settings.value
-        if (!hasEmitter || config.startSymbolValue == null || sendJob?.isActive == true) return
-        launchSend(loaded, config)
+        if (sendJob?.isActive == true || problemWith(config, null) != null) return
+        launchSend(loaded, config, rf24TargetOf(config, null))
+    }
+
+    /** Where to send over NRF24, or null for IR: the client's request wins over the selected transport. */
+    private fun rf24TargetOf(config: Settings, requested: Rf24Target?): Rf24Target? = requested
+        ?: if (config.transport == Transport.NRF24) {
+            Rf24Target(FrameProtocol.parseDeviceId(config.rf24DeviceId))
+        } else {
+            null
+        }
+
+    /** Why the program cannot be sent the way [requested] and [config] say, or null. */
+    private fun problemWith(config: Settings, requested: Rf24Target?): String? = when {
+        requested != null || config.transport == Transport.NRF24 ->
+            if (requested == null && !config.rf24DeviceIdValid) "Invalid NRF24 device ID" else null
+        !hasEmitter -> "This phone has no IR emitter."
+        config.startSymbolValue == null -> "Invalid START symbol"
+        else -> null
     }
 
     fun cancelSend() {
@@ -255,6 +297,7 @@ class IrSessionController(
     fun stopAll() {
         sendJob?.cancel()
         socketJob?.cancel()
+        deviceLog.disable()
         socketDesired = false
         sendingActive = false
         socketJob = scope.launch(mainDispatcher) {
@@ -281,7 +324,11 @@ class IrSessionController(
         }
     }
 
-    private suspend fun handleSocketHex(sourceName: String, firmware: Firmware): HexReceiveResult {
+    private suspend fun handleSocketHex(
+        sourceName: String,
+        firmware: Firmware,
+        requested: Rf24Target?,
+    ): HexReceiveResult {
         val deferred = withContext(mainDispatcher) {
             if (sendJob?.isActive == true) {
                 return@withContext CompletableDeferred<HexReceiveResult>(
@@ -293,26 +340,23 @@ class IrSessionController(
             _file.value = loaded
             store(loaded)
             val config = _settings.value
-            if (!hasEmitter) {
-                val msg = "This phone has no IR emitter."
-                _status.value = Status.Error(msg)
+            val problem = problemWith(config, requested)
+            if (problem != null) {
+                _status.value = Status.Error(problem)
                 return@withContext CompletableDeferred<HexReceiveResult>(
-                    HexReceiveResult.Rejected(msg)
+                    HexReceiveResult.Rejected(problem)
                 )
             }
-            if (config.startSymbolValue == null) {
-                val msg = "Invalid START symbol"
-                _status.value = Status.Error(msg)
-                return@withContext CompletableDeferred<HexReceiveResult>(
-                    HexReceiveResult.Rejected(msg)
-                )
-            }
-            launchSend(loaded, config)
+            launchSend(loaded, config, rf24TargetOf(config, requested))
         }
         return deferred.await()
     }
 
-    private fun launchSend(loaded: LoadedFile, config: Settings): CompletableDeferred<HexReceiveResult> {
+    private fun launchSend(
+        loaded: LoadedFile,
+        config: Settings,
+        rf24: Rf24Target?,
+    ): CompletableDeferred<HexReceiveResult> {
         val result = CompletableDeferred<HexReceiveResult>()
         val targetDeviceId = _selectedDeviceId.value
         _status.value = Status.Launching
@@ -320,19 +364,29 @@ class IrSessionController(
         updateKeepAlive()
         sendJob = scope.launch(mainDispatcher) {
             try {
-                irHexSender.send(loaded.firmware, config) { newStatus ->
-                    _status.value = newStatus
+                val what = loaded.appInfo?.let { "${it.name} ${it.version}" } ?: loaded.name
+                if (rf24 == null) {
+                    rf24Repository.log("IR: sending $what")
+                    irHexSender.send(loaded.firmware, config) { newStatus ->
+                        _status.value = newStatus
+                    }
+                    rf24Repository.log("IR: sent $what (one-way, the result is not known)")
+                } else {
+                    rf24Repository.log("NRF24: uploading $what")
+                    sendOverNrf24(loaded, rf24)
+                    _status.value = Status.Done
                 }
                 if (targetDeviceId != null) {
                     recordUploadOnDevice(targetDeviceId, loaded)
                 }
-                result.complete(HexReceiveResult.Sent)
+                result.complete(if (rf24 == null) HexReceiveResult.Sent else HexReceiveResult.Verified)
             } catch (e: CancellationException) {
                 _status.value = Status.Cancelled
                 result.complete(HexReceiveResult.Cancelled)
                 throw e
             } catch (e: Exception) {
                 val msg = e.message ?: e.toString()
+                if (rf24 == null) rf24Repository.log("IR: failed: $msg")
                 _status.value = Status.Error(msg)
                 result.complete(HexReceiveResult.Rejected(msg))
             } finally {
@@ -341,6 +395,34 @@ class IrSessionController(
             }
         }
         return result
+    }
+
+    /**
+     * Uploads over NRF24 and returns once the chip has verified the CRC of the whole program.
+     * The uploader belongs to the main thread, which is where the controller scope runs.
+     */
+    private suspend fun sendOverNrf24(loaded: LoadedFile, target: Rf24Target) {
+        val image = FrameProtocol.image(loaded.firmware)
+        FrameProtocol.validate(image)?.let { throw IllegalArgumentException(it) }
+        val outcome = rf24Uploader.start(image, target.deviceId)
+            ?: throw IllegalStateException("An upload is already running.")
+        val progress = scope.launch(mainDispatcher) {
+            rf24Repository.state.collect { upload ->
+                if (!upload.running) return@collect
+                _status.value = if (upload.block == 0) {
+                    Status.Launching
+                } else {
+                    Status.Sending(Progress(1, 1, upload.block, upload.blockCount, Transport.NRF24))
+                }
+            }
+        }
+        try {
+            val done = outcome.await()
+            check(done.success) { done.message }
+        } finally {
+            progress.cancel()
+            rf24Uploader.cancel() // does nothing when the upload has finished
+        }
     }
 
     private suspend fun recordUploadOnDevice(deviceId: Long, loaded: LoadedFile) {
@@ -363,7 +445,7 @@ class IrSessionController(
     }
 
     private fun updateKeepAlive() {
-        val keep = socketDesired || sendingActive
+        val keep = socketDesired || sendingActive || deviceLog.enabled.value
         _shouldKeepAlive.value = keep
         if (keep) {
             serviceController.start()

@@ -22,7 +22,7 @@ HTMX 2.0.4 and Alpine.js 3.14.8 are in `static/js` and embedded into the binary.
 Like halama.eu, the pages load Tailwind from `cdn.tailwindcss.com`, so they need
 internet access.
 
-`internal/proto` ports the encryption from `../attiny/sensor` to Go for the demo
+`internal/proto` ports the encryption from `../rf433/sensor` to Go for the demo
 on the sensor page. A test compares its output with the firmware code.
 
 ## Deploying to norasrv

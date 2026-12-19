@@ -74,7 +74,7 @@ templ Sensor(first Packet) {
 			</div>
 		}
 		@section("Nahrání", "Poprvé programátorem, potom telefonem. Pojistky nastavte z adresáře senzoru, jinak čítač v EEPROM nepřežije přeprogramování. Adresu programátoru přepište v Makefile senzoru.") {
-			@code("cd attiny/sensor\nmake fuses                          # jednou pro nový čip\nmake flash START_SYMBOL=0x1C97      # poprvé, programátorem\nmake send                           # další verze přes telefon")
+			@code("cd rf433/sensor\nmake fuses                          # jednou pro nový čip\nmake flash START_SYMBOL=0x1C97      # poprvé, programátorem\nmake send                           # další verze přes telefon")
 		}
 		@section("Brána do domácí automatizace", "Zprávy chytá Raspberry Pi Pico W s přijímačem SRX887 na pinu GP15. Dešifruje je a posílá přes MQTT, Home Assistant si pak senzor najde sám.") {
 			@code("rfgwpico/<id>         data senzoru jako JSON\nrfgwpico/status       online / offline\nrfgwpico/heartbeat    uptime, rssi, rx, frames")

@@ -1,4 +1,4 @@
-// Key shared with the sensor (../attiny/sensor/main.c, array `key`).
+// Key shared with the sensor (../rf433/sensor/main.c, array `key`).
 // Copy to keys.h and fill in your own key; keys.h is not in git.
 #ifndef KEYS_H
 #define KEYS_H
@@ -6,7 +6,7 @@
 static const uint32_t __attribute__((unused)) SENSOR_KEY[4] = {
     0x00000000, 0x00000000, 0x00000000, 0x00000000
 };
-// Key of the BLE events (../bootloaderf24/blink_sleep/keys.h, array BLE_KEY).
+// Key of the BLE events (../nrf24/blink_sleep/keys.h, array BLE_KEY).
 static const uint32_t __attribute__((unused)) BLE_KEY[4] = {
     0x00000000, 0x00000000, 0x00000000, 0x00000000
 };

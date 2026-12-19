@@ -27,7 +27,7 @@ templ ProgrammerEN() {
 			<p class="text-gray-600 mt-4 max-w-3xl">Do not use 1200 baud, it restarts the Pico into BOOTSEL mode.</p>
 		}
 		@section("Flash the bootloader", "On the computer you need avr-gcc, avrdude and srec_cat (package srecord). Replace 192.168.1.50 with your Pico's address and 0x1C97 with this board's START symbol.") {
-			@code("# connection test, avrdude should recognise the ATtiny84\navrdude -c stk500v1 -p t84 -P net:192.168.1.50:4242\n\ncd attiny/bootloader\nmake fuses PICO_IP=192.168.1.50\n\ncd ../blink\nmake flash PICO_IP=192.168.1.50 START_SYMBOL=0x1C97")
+			@code("# connection test, avrdude should recognise the ATtiny84\navrdude -c stk500v1 -p t84 -P net:192.168.1.50:4242\n\ncd rf433/bootloader\nmake fuses PICO_IP=192.168.1.50\n\ncd ../blink\nmake flash PICO_IP=192.168.1.50 START_SYMBOL=0x1C97")
 			<p class="text-gray-600 mt-4 max-w-3xl">The last command flashes Blink and the bootloader in one go. Once the LED blinks you can disconnect the chip and send further versions <a href="/en/app" class="text-brand-600 font-bold underline">from the phone</a>.</p>
 		}
 		@section("If it does not work", "") {

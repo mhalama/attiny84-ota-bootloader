@@ -97,4 +97,30 @@
     <string name="device_delete_confirm_action">Delete</string>
     <string name="device_delete_cancel_action">Cancel</string>
     <string name="navigate_back">Back</string>
+
+    <!-- NRF24L01+ (BLE) transport and the log -->
+    <string name="nav_log">Log</string>
+    <string name="log_title">Log</string>
+    <string name="device_log">Device log</string>
+    <string name="device_log_hint">Shows the messages that running NRF24 programs advertise (for example blink_sleep) next to the transfers. Listening continues with the screen off.</string>
+    <string name="log_clear">Clear log</string>
+    <string name="ble_permission_missing">Permission missing: allow Nearby devices (Android 12+) or Location (Android 11) in the app settings. Android 11 also needs Location switched on.</string>
+    <string name="transport_title">Programming over</string>
+    <string name="transport_ir">IR</string>
+    <string name="transport_nrf24">NRF24L01+</string>
+    <string name="rf24_device_id">Device ID (empty = reset the chip by hand)</string>
+    <string name="rf24_device_id_hint">0x0100..0xFFFE; the running program switches itself into the bootloader</string>
+    <string name="rf24_device_id_error">Enter 0x0100..0xFFFE (decimal or 0x hex)</string>
+    <string name="rf24_file_info">%1$d B, blocks of 16 B: %2$d, CRC16 %3$04X</string>
+    <string name="flashing_title_launching_nrf24">Waiting for the bootloader…</string>
+    <string name="flashing_title_sending_nrf24">Uploading firmware over NRF24</string>
+    <string name="flashing_block">Block %1$d / %2$d</string>
+    <string name="flashing_speed">%1$d B/s, retries: %2$d</string>
+    <string name="done_nrf24">Done. The device verified the program.</string>
+    <string name="cancelled_nrf24">Stopped. Reset the device or send the program again.</string>
+    <string name="socket_usage_hint_nrf24">Over NRF24 whatever is selected: (echo RF24ID:0x0100; cat file.hex) | nc %1$s %2$d</string>
+    <string name="notification_title_log">IRSendHex – listening for device messages</string>
+    <string name="notification_text_log">The device log is on</string>
+    <string name="notification_title_sending_nrf24">Uploading over NRF24 (%1$d %%)</string>
+    <string name="notification_text_sending_nrf24">Block %1$d/%2$d</string>
 </resources>

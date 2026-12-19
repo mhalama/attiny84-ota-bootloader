@@ -45,6 +45,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -68,8 +69,11 @@ import cz.goedel.irsendhex.Progress
 import cz.goedel.irsendhex.R
 import cz.goedel.irsendhex.Settings
 import cz.goedel.irsendhex.Status
+import cz.goedel.irsendhex.Transport
 import cz.goedel.irsendhex.StoredProgram
 import cz.goedel.irsendhex.ir.BootProtocol
+import cz.goedel.irsendhex.nrf24.FrameProtocol
+import cz.goedel.irsendhex.nrf24.TransferState
 import cz.goedel.irsendhex.socket.SocketServerState
 import cz.goedel.irsendhex.ui.theme.IRSendHexTheme
 import kotlin.math.roundToInt
@@ -90,7 +94,12 @@ fun ProgrammingScreen(
     val databaseError by vm.databaseError.collectAsState()
     val programs by vm.programs.collectAsState()
     val selectedDevice by vm.selectedDevice.collectAsState()
+    val upload by vm.rf24State.collectAsState()
     val sending = status is Status.Launching || status is Status.Sending
+    val nrf24 = settings.transport == Transport.NRF24
+    var permissionDenied by rememberSaveable { mutableStateOf(false) }
+    val requestRadio = rememberBlePermissions { permissionDenied = !it }
+    val rf24Problem = remember(file) { file?.let(::rf24Problem) }
     var showPrograms by rememberSaveable { mutableStateOf(false) }
     if (showPrograms) {
         ProgramDialog(
@@ -120,6 +129,8 @@ fun ProgrammingScreen(
                     loaded.appInfo?.let { "${it.name} ${it.version}" } ?: loaded.name
                 },
                 onCancel = vm::cancel,
+                transport = settings.transport,
+                upload = upload,
                 modifier = Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 4.dp),
             )
         }
@@ -132,7 +143,7 @@ fun ProgrammingScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium)
-            if (!vm.hasEmitter) {
+            if (!vm.hasEmitter && !nrf24) {
                 Text(stringResource(R.string.no_emitter), color = MaterialTheme.colorScheme.error)
             }
 
@@ -172,9 +183,22 @@ fun ProgrammingScreen(
                 Text(stringResource(R.string.database_error, it), color = MaterialTheme.colorScheme.error)
             }
 
-            file?.let { FileInfo(it, settings) }
+            file?.let {
+                if (nrf24) Rf24FileInfo(it, rf24Problem) else FileInfo(it, settings)
+            }
 
-            SettingsForm(settings, enabled = !sending, onChange = vm::update)
+            TransportCard(
+                settings = settings,
+                enabled = !sending,
+                permissionDenied = permissionDenied,
+                onChange = { new ->
+                    vm.update(new)
+                    // asked in advance, so that an upload started from the socket does not stop at it
+                    if (new.transport == Transport.NRF24 && !nrf24) requestRadio()
+                },
+            )
+
+            if (!nrf24) SettingsForm(settings, enabled = !sending, onChange = vm::update)
 
             if (sending) {
                 OutlinedButton(onClick = vm::cancel, modifier = Modifier.fillMaxWidth()) {
@@ -182,8 +206,14 @@ fun ProgrammingScreen(
                 }
             } else {
                 Button(
-                    onClick = vm::send,
-                    enabled = vm.hasEmitter && file != null && settings.startSymbolValue != null,
+                    onClick = {
+                        if (nrf24) requestRadio { granted -> if (granted) vm.send() } else vm.send()
+                    },
+                    enabled = file != null && if (nrf24) {
+                        rf24Problem == null && settings.rf24DeviceIdValid
+                    } else {
+                        vm.hasEmitter && settings.startSymbolValue != null
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text(stringResource(R.string.send)) }
             }
@@ -361,6 +391,11 @@ private fun SocketServerCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Text(
+                        stringResource(R.string.socket_usage_hint_nrf24, primaryHost, state.port),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
 
                 is SocketServerState.Error -> {
@@ -398,6 +433,106 @@ private fun FileInfo(file: LoadedFile, settings: Settings) {
             Text(stringResource(R.string.duration, seconds))
             if (file.firmware.pages.first().address != 0) {
                 Text(stringResource(R.string.no_page_zero), color = MaterialTheme.colorScheme.error)
+            }
+        }
+    }
+}
+
+/** Why the program cannot go over NRF24, or null. */
+private fun rf24Problem(file: LoadedFile): String? = try {
+    FrameProtocol.validate(FrameProtocol.image(file.firmware))
+} catch (e: IllegalArgumentException) {
+    e.message
+}
+
+@Composable
+private fun Rf24FileInfo(file: LoadedFile, problem: String?) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp)) {
+            Text(file.name, style = MaterialTheme.typography.titleMedium)
+            val info = file.appInfo
+            Text(
+                if (info != null) {
+                    stringResource(R.string.app_info, info.name, info.version)
+                } else {
+                    stringResource(R.string.no_app_info)
+                }
+            )
+            if (problem != null) {
+                Text(problem, color = MaterialTheme.colorScheme.error)
+            } else {
+                val image = FrameProtocol.image(file.firmware)
+                Text(
+                    stringResource(
+                        R.string.rf24_file_info,
+                        image.size,
+                        (image.size + FrameProtocol.BLOCK_SIZE - 1) / FrameProtocol.BLOCK_SIZE,
+                        FrameProtocol.crc16(image),
+                    )
+                )
+            }
+        }
+    }
+}
+
+/** The choice between the IR emitter and the nRF24L01+ bootloader, and the chip ID for the latter. */
+@Composable
+private fun TransportCard(
+    settings: Settings,
+    enabled: Boolean,
+    permissionDenied: Boolean,
+    onChange: (Settings) -> Unit,
+) {
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(stringResource(R.string.transport_title), style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = settings.transport == Transport.IR,
+                    onClick = { onChange(settings.copy(transport = Transport.IR)) },
+                    enabled = enabled,
+                    label = { Text(stringResource(R.string.transport_ir)) },
+                )
+                FilterChip(
+                    selected = settings.transport == Transport.NRF24,
+                    onClick = { onChange(settings.copy(transport = Transport.NRF24)) },
+                    enabled = enabled,
+                    label = { Text(stringResource(R.string.transport_nrf24)) },
+                )
+            }
+            if (settings.transport == Transport.NRF24) {
+                OutlinedTextField(
+                    value = settings.rf24DeviceId,
+                    onValueChange = { onChange(settings.copy(rf24DeviceId = it.take(8))) },
+                    label = { Text(stringResource(R.string.rf24_device_id)) },
+                    isError = !settings.rf24DeviceIdValid,
+                    supportingText = {
+                        Text(
+                            stringResource(
+                                if (settings.rf24DeviceIdValid) R.string.rf24_device_id_hint
+                                else R.string.rf24_device_id_error
+                            )
+                        )
+                    },
+                    singleLine = true,
+                    enabled = enabled,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Characters,
+                        autoCorrectEnabled = false,
+                        keyboardType = KeyboardType.Ascii,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (permissionDenied) {
+                    Text(
+                        stringResource(R.string.ble_permission_missing),
+                        color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
         }
     }
@@ -559,8 +694,11 @@ private fun FlashingProgressCard(
     fileName: String?,
     modifier: Modifier = Modifier,
     onCancel: () -> Unit = {},
+    transport: Transport = Transport.IR,
+    upload: TransferState = TransferState(),
 ) {
     if (status is Status.Idle) return
+    val nrf24 = transport == Transport.NRF24
 
     val containerColor = when (status) {
         Status.Launching, is Status.Sending -> MaterialTheme.colorScheme.primaryContainer
@@ -577,8 +715,10 @@ private fun FlashingProgressCard(
         Status.Idle -> MaterialTheme.colorScheme.onSurface
     }
     val titleRes = when (status) {
-        Status.Launching -> R.string.flashing_title_launching
-        is Status.Sending -> R.string.flashing_title_sending
+        Status.Launching ->
+            if (nrf24) R.string.flashing_title_launching_nrf24 else R.string.flashing_title_launching
+        is Status.Sending ->
+            if (nrf24) R.string.flashing_title_sending_nrf24 else R.string.flashing_title_sending
         Status.Done -> R.string.flashing_title_done
         Status.Cancelled -> R.string.flashing_title_cancelled
         is Status.Error -> R.string.flashing_title_error
@@ -655,7 +795,7 @@ private fun FlashingProgressCard(
                         strokeCap = StrokeCap.Round,
                     )
                     Text(
-                        text = stringResource(R.string.launching),
+                        text = if (nrf24) upload.status else stringResource(R.string.launching),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
@@ -678,14 +818,27 @@ private fun FlashingProgressCard(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text(
-                            text = stringResource(R.string.flashing_round, p.round, p.rounds),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                        Text(
-                            text = stringResource(R.string.flashing_page, p.message, p.messages),
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
+                        if (p.transport == Transport.NRF24) {
+                            Text(
+                                text = stringResource(R.string.flashing_block, p.message, p.messages),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            Text(
+                                text = stringResource(
+                                    R.string.flashing_speed, upload.bytesPerSecond, upload.retries,
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        } else {
+                            Text(
+                                text = stringResource(R.string.flashing_round, p.round, p.rounds),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                            Text(
+                                text = stringResource(R.string.flashing_page, p.message, p.messages),
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        }
                     }
                 }
 
@@ -699,14 +852,14 @@ private fun FlashingProgressCard(
                         strokeCap = StrokeCap.Round,
                     )
                     Text(
-                        text = stringResource(R.string.done),
+                        text = stringResource(if (nrf24) R.string.done_nrf24 else R.string.done),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }
 
                 Status.Cancelled -> {
                     Text(
-                        text = stringResource(R.string.cancelled),
+                        text = stringResource(if (nrf24) R.string.cancelled_nrf24 else R.string.cancelled),
                         style = MaterialTheme.typography.bodyMedium,
                     )
                 }

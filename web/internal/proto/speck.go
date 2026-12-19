@@ -1,4 +1,4 @@
-// Package proto is a Go port of the sensor packet (attiny/sensor/speck.c and proto.c),
+// Package proto is a Go port of the sensor packet (rf433/sensor/speck.c and proto.c),
 // so that the demo on the website computes the same thing as the chip.
 package proto
 

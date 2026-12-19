@@ -396,7 +396,7 @@ func Programmer() templ.Component {
 					}()
 				}
 				ctx = templ.InitializeContext(ctx)
-				templ_7745c5c3_Err = code("# test spojení, avrdude má poznat ATtiny84\navrdude -c stk500v1 -p t84 -P net:192.168.1.50:4242\n\ncd attiny/bootloader\nmake fuses PICO_IP=192.168.1.50\n\ncd ../blink\nmake flash PICO_IP=192.168.1.50 START_SYMBOL=0x1C97").Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = code("# test spojení, avrdude má poznat ATtiny84\navrdude -c stk500v1 -p t84 -P net:192.168.1.50:4242\n\ncd rf433/bootloader\nmake fuses PICO_IP=192.168.1.50\n\ncd ../blink\nmake flash PICO_IP=192.168.1.50 START_SYMBOL=0x1C97").Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

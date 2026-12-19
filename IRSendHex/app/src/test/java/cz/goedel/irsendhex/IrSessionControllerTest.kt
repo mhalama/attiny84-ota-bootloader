@@ -6,6 +6,13 @@ import cz.goedel.irsendhex.ir.Firmware
 import cz.goedel.irsendhex.ir.IrHexSender
 import cz.goedel.irsendhex.ir.IrTransmitter
 import cz.goedel.irsendhex.ir.Page
+import cz.goedel.irsendhex.nrf24.Clock
+import cz.goedel.irsendhex.nrf24.DeviceLog
+import cz.goedel.irsendhex.nrf24.FirmwareLink
+import cz.goedel.irsendhex.nrf24.FrameProtocol
+import cz.goedel.irsendhex.nrf24.LogScanner
+import cz.goedel.irsendhex.nrf24.TransferRepository
+import cz.goedel.irsendhex.nrf24.Uploader
 import cz.goedel.irsendhex.service.IrServiceController
 import cz.goedel.irsendhex.service.IrSessionController
 import cz.goedel.irsendhex.socket.HexSocketServer
@@ -21,7 +28,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -85,6 +94,36 @@ class IrSessionControllerTest {
         }
     }
 
+    /** The NRF24 side of the controller with a link that records what would go on air. */
+    private class Rf24Parts(scope: CoroutineScope, clock: () -> Long) {
+        class FakeLink : FirmwareLink {
+            val sent = mutableListOf<ByteArray>()
+            var ack: (Int) -> Unit = {}
+            override fun start(payload: ByteArray): Boolean {
+                sent += payload
+                return true
+            }
+
+            override fun send(payload: ByteArray) {
+                sent += payload
+            }
+
+            override fun close() = Unit
+        }
+
+        class FakeScanner : LogScanner {
+            override fun start(onData: (ByteArray) -> Unit, onError: (String) -> Unit) = true
+            override fun stop() = Unit
+        }
+
+        val link = FakeLink()
+        val repository = TransferRepository()
+        val uploader = Uploader(repository, { onAck, _ -> link.also { it.ack = onAck } }, scope, Clock(clock))
+        val deviceLog = DeviceLog(repository, FakeScanner(), scope, Clock(clock))
+    }
+
+    private val rf24 = Rf24Parts(CoroutineScope(SupervisorJob() + Dispatchers.Default)) { System.nanoTime() / 1_000_000 }
+
     private fun repositories(
         ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     ): Pair<ProgramRepository, DeviceRepository> {
@@ -121,6 +160,9 @@ class IrSessionControllerTest {
             programRepository = programRepo,
             deviceRepository = deviceRepo,
             serviceController = service,
+            rf24Uploader = rf24.uploader,
+            rf24Repository = rf24.repository,
+            deviceLog = rf24.deviceLog,
             mainDispatcher = Dispatchers.Default,
             ioDispatcher = Dispatchers.IO,
             externalScope = scope,
@@ -173,6 +215,9 @@ class IrSessionControllerTest {
             programRepository = programRepo,
             deviceRepository = deviceRepo,
             serviceController = service,
+            rf24Uploader = rf24.uploader,
+            rf24Repository = rf24.repository,
+            deviceLog = rf24.deviceLog,
             mainDispatcher = dispatcher,
             ioDispatcher = dispatcher,
             externalScope = scope,
@@ -218,6 +263,9 @@ class IrSessionControllerTest {
             programRepository = programRepo,
             deviceRepository = deviceRepo,
             serviceController = service,
+            rf24Uploader = rf24.uploader,
+            rf24Repository = rf24.repository,
+            deviceLog = rf24.deviceLog,
             mainDispatcher = Dispatchers.Default,
             ioDispatcher = Dispatchers.IO,
             externalScope = scope,
@@ -276,6 +324,9 @@ class IrSessionControllerTest {
             programRepository = programRepo,
             deviceRepository = deviceRepo,
             serviceController = service,
+            rf24Uploader = rf24.uploader,
+            rf24Repository = rf24.repository,
+            deviceLog = rf24.deviceLog,
             mainDispatcher = Dispatchers.Default,
             ioDispatcher = Dispatchers.IO,
             externalScope = scope,
@@ -343,6 +394,9 @@ class IrSessionControllerTest {
             programRepository = programRepo,
             deviceRepository = deviceRepo,
             serviceController = service,
+            rf24Uploader = rf24.uploader,
+            rf24Repository = rf24.repository,
+            deviceLog = rf24.deviceLog,
             mainDispatcher = dispatcher,
             ioDispatcher = dispatcher,
             clockMs = { 1_765_600_000_000L },
@@ -377,6 +431,141 @@ class IrSessionControllerTest {
             assertEquals(storedProgramId, afterUpload.lastProgramId)
             assertEquals("demo 1.0", afterUpload.lastProgramName)
             assertEquals(1_765_600_000_000L, afterUpload.lastProgramUploadedAt)
+        } finally {
+            server.close()
+            scope.cancel()
+        }
+    }
+
+    /** A program an NRF24 chip accepts: rjmp at 0, an APPINFO1 description, 40 bytes in all. */
+    private fun nrf24Firmware(): Firmware {
+        val page = ByteArray(64) { 0xFF.toByte() }
+        byteArrayOf(0x00, 0xC0.toByte()).copyInto(page, 0)
+        ("APPINFO1" + "nrf24 demo".padEnd(16, 0.toChar()) + "1.0".padEnd(8, 0.toChar())).toByteArray().copyInto(page, 2)
+        page.fill(0x11, 34, 40)
+        return Firmware(listOf(Page(0, page)), byteCount = 40)
+    }
+
+    private fun TestScope.nrf24Controller(
+        dispatcher: CoroutineDispatcher,
+        scope: CoroutineScope,
+        parts: Rf24Parts,
+        programRepo: ProgramRepository,
+        deviceRepo: DeviceRepository,
+        settings: Settings,
+        service: FakeServiceController,
+        transmitter: FakeIrTransmitter,
+        server: HexSocketServer,
+    ) = IrSessionController(
+        settingsRepository = FakeSettingsRepository(settings),
+        fileReader = { error("unused") },
+        irHexSender = IrHexSender(transmitter, ioDispatcher = dispatcher, elapsedRealtimeMs = { testScheduler.currentTime }),
+        socketServer = server,
+        programRepository = programRepo,
+        deviceRepository = deviceRepo,
+        serviceController = service,
+        rf24Uploader = parts.uploader,
+        rf24Repository = parts.repository,
+        deviceLog = parts.deviceLog,
+        mainDispatcher = dispatcher,
+        ioDispatcher = dispatcher,
+        externalScope = scope,
+    )
+
+    @Test
+    fun nrf24UploadReportsBlocksAndKeepsTheServiceAliveUntilVerified() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val scope = CoroutineScope(SupervisorJob() + dispatcher)
+        val parts = Rf24Parts(scope) { testScheduler.currentTime }
+        val service = FakeServiceController()
+        val (programRepo, deviceRepo) = repositories(ioDispatcher = dispatcher)
+        assertTrue(programRepo.save(LoadedFile("nrf.hex", nrf24Firmware())))
+        val storedId = programRepo.programs.first().single().id
+        val transmitter = FakeIrTransmitter(hasEmitter = false)
+        val server = HexSocketServer(addressProvider = { listOf("127.0.0.1") })
+        val controller = nrf24Controller(
+            dispatcher, scope, parts, programRepo, deviceRepo,
+            Settings(transport = Transport.NRF24, socketPort = 0), service, transmitter, server,
+        )
+        try {
+            controller.select(storedId)
+            advanceUntilIdle()
+
+            // no IR emitter is needed for NRF24
+            controller.send()
+            runCurrent()
+            assertEquals(Status.Launching, controller.status.value)
+            assertTrue(service.running)
+            assertEquals(1, parts.link.sent.size)
+
+            parts.link.ack(0)
+            runCurrent()
+            assertEquals(Status.Sending(Progress(1, 1, 1, 3, Transport.NRF24)), controller.status.value)
+            parts.link.ack(1)
+            parts.link.ack(2)
+            parts.link.ack(FrameProtocol.INDEX_FINAL)
+            advanceUntilIdle()
+
+            assertEquals(Status.Done, controller.status.value)
+            assertEquals(0, transmitter.transmitCalls)
+            assertEquals(FrameProtocol.frames(FrameProtocol.image(nrf24Firmware())).size, parts.link.sent.size)
+            assertFalse(service.running)
+        } finally {
+            server.close()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun nrf24RejectsAProgramThatIsNotAnAttinyImage() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val scope = CoroutineScope(SupervisorJob() + dispatcher)
+        val parts = Rf24Parts(scope) { testScheduler.currentTime }
+        val (programRepo, deviceRepo) = repositories(ioDispatcher = dispatcher)
+        assertTrue(programRepo.save(LoadedFile("demo.hex", sampleFirmware())))
+        val storedId = programRepo.programs.first().single().id
+        val server = HexSocketServer(addressProvider = { listOf("127.0.0.1") })
+        val controller = nrf24Controller(
+            dispatcher, scope, parts, programRepo, deviceRepo,
+            Settings(transport = Transport.NRF24, socketPort = 0), FakeServiceController(), FakeIrTransmitter(), server,
+        )
+        try {
+            controller.select(storedId)
+            advanceUntilIdle()
+            controller.send()
+            advanceUntilIdle()
+
+            val status = controller.status.value as Status.Error
+            assertTrue(status.message, "rjmp" in status.message)
+            assertTrue(parts.link.sent.isEmpty())
+        } finally {
+            server.close()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun deviceLogKeepsTheServiceAlive() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val scope = CoroutineScope(SupervisorJob() + dispatcher)
+        val parts = Rf24Parts(scope) { testScheduler.currentTime }
+        val service = FakeServiceController()
+        val (programRepo, deviceRepo) = repositories(ioDispatcher = dispatcher)
+        val server = HexSocketServer(addressProvider = { listOf("127.0.0.1") })
+        val controller = nrf24Controller(
+            dispatcher, scope, parts, programRepo, deviceRepo,
+            Settings(socketPort = 0), service, FakeIrTransmitter(), server,
+        )
+        try {
+            runCurrent()
+            controller.setDeviceLog(true)
+            runCurrent()
+            assertTrue(controller.deviceLogEnabled.value)
+            assertTrue(service.running)
+
+            controller.setDeviceLog(false)
+            runCurrent()
+            assertFalse(service.running)
         } finally {
             server.close()
             scope.cancel()

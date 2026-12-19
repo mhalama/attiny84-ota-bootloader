@@ -80,7 +80,7 @@ templ Programmer() {
 			<p class="text-gray-600 mt-4 max-w-3xl">Rychlost 1200 baudů nepoužívejte, ta Pico restartuje do režimu BOOTSEL.</p>
 		}
 		@section("Nahrajte bootloader", "Na počítači potřebujete avr-gcc, avrdude a srec_cat (balíček srecord). Místo 192.168.1.50 napište adresu svého Pica a místo 0x1C97 START symbol téhle destičky.") {
-			@code("# test spojení, avrdude má poznat ATtiny84\navrdude -c stk500v1 -p t84 -P net:192.168.1.50:4242\n\ncd attiny/bootloader\nmake fuses PICO_IP=192.168.1.50\n\ncd ../blink\nmake flash PICO_IP=192.168.1.50 START_SYMBOL=0x1C97")
+			@code("# test spojení, avrdude má poznat ATtiny84\navrdude -c stk500v1 -p t84 -P net:192.168.1.50:4242\n\ncd rf433/bootloader\nmake fuses PICO_IP=192.168.1.50\n\ncd ../blink\nmake flash PICO_IP=192.168.1.50 START_SYMBOL=0x1C97")
 			<p class="text-gray-600 mt-4 max-w-3xl">Poslední příkaz nahraje blikání i s bootloaderem najednou. Když LED začne blikat, můžete čip odpojit a další verze posílat <a href="/aplikace" class="text-brand-600 font-bold underline">telefonem</a>.</p>
 		}
 		@section("Když to nejde", "") {

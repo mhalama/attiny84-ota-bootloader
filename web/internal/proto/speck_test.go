@@ -13,7 +13,7 @@ func TestSpeckVector(t *testing.T) {
 	}
 }
 
-// The expected output was produced by the firmware code (attiny/sensor/proto.c) built with gcc.
+// The expected output was produced by the firmware code (rf433/sensor/proto.c) built with gcc.
 func TestSealMatchesFirmware(t *testing.T) {
 	r := Report{Counter: 1234, Device: 3, Event: 1, Status: 5, VBat: 150, Temp: -101, Hum: 652}
 	c := r.Seal(DemoKey)

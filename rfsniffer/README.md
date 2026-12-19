@@ -32,10 +32,10 @@ Only OOK/ASK modulation can be received (not FSK or LoRa).
 | `pwm`       | bit given by the width of the pulse     | remotes and sockets (EV1527, PT2262)   |
 | `ppm`       | constant pulse, bit given by the pause  | weather sensors                        |
 | `raw`       | two pulse widths, unknown coding        | anything else                          |
-| `radiohead` | RH_ASK 2000 bps with a valid CRC        | `../attiny/sensor`, Arduino RadioHead  |
+| `radiohead` | RH_ASK 2000 bps with a valid CRC        | `../rf433/sensor`, Arduino RadioHead  |
 
 `data` is the bits as received, MSB first, in hex. PT2262 tri-state symbols show as pairs
-of bits. The payload of the `../attiny/sensor` messages stays encrypted.
+of bits. The payload of the `../rf433/sensor` messages stays encrypted.
 
 The receiver puts out random noise when nothing transmits, so:
 

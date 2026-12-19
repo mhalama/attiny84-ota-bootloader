@@ -16,6 +16,9 @@ class SharedPreferencesSettingsRepository(
     override fun load(): Settings {
         val d = Settings()
         return Settings(
+            transport = prefs.getString("transport", null)
+                ?.let { name -> Transport.entries.firstOrNull { it.name == name } } ?: d.transport,
+            rf24DeviceId = prefs.getString("rf24DeviceId", null) ?: d.rf24DeviceId,
             carrierHz = prefs.getInt("carrierHz", d.carrierHz),
             rounds = prefs.getInt("rounds", d.rounds),
             gapMs = prefs.getInt("gapMs", d.gapMs),
@@ -27,6 +30,8 @@ class SharedPreferencesSettingsRepository(
 
     override fun save(settings: Settings) {
         prefs.edit {
+            putString("transport", settings.transport.name)
+            putString("rf24DeviceId", settings.rf24DeviceId)
             putInt("carrierHz", settings.carrierHz)
             putInt("rounds", settings.rounds)
             putInt("gapMs", settings.gapMs)

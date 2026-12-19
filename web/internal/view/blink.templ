@@ -19,7 +19,7 @@ templ Blink() {
 				{"5 (PB2)", "výstup IR přijímače", "příjem nového programu"},
 			})
 		}
-		@section("Program", "Celý je v souboru attiny/blink/blink.c. Hlavní smyčka vypadá takhle:") {
+		@section("Program", "Celý je v souboru rf433/blink/blink.c. Hlavní smyčka vypadá takhle:") {
 			@code("for (;;) {\n    PORTB ^= _BV(PB1);      /* překlopí LED */\n    _delay_ms(150);\n}")
 			<p class="text-gray-600 mt-4 max-w-3xl">Čekání vyjde o něco delší než 150 ms, protože čip mezitím vzorkuje IR přijímač.</p>
 		}
@@ -34,7 +34,7 @@ templ Blink() {
 			</div>
 		}
 		@section("Nahrání", "Poprvé programátorem, potom už telefonem. START symbol zadejte ten, který má vaše destička, a místo 192.168.1.50 adresu programátoru.") {
-			@code("cd attiny/bootloader\nmake fuses PICO_IP=192.168.1.50     # jednou pro nový čip\n\ncd ../blink\nmake flash PICO_IP=192.168.1.50 START_SYMBOL=0x1C97   # poprvé\nmake send                           # po každé úpravě, přes telefon")
+			@code("cd rf433/bootloader\nmake fuses PICO_IP=192.168.1.50     # jednou pro nový čip\n\ncd ../blink\nmake flash PICO_IP=192.168.1.50 START_SYMBOL=0x1C97   # poprvé\nmake send                           # po každé úpravě, přes telefon")
 		}
 	}
 }

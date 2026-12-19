@@ -9,7 +9,7 @@ class Firmware(val pages: List<Page>, val byteCount: Int)
 class HexFormatException(message: String) : Exception(message)
 
 /**
- * Loads Intel HEX into pages for the bootloader (see attiny/README.md).
+ * Loads Intel HEX into pages for the bootloader (see rf433/README.md).
  * Pages without a single byte are not sent, gaps inside a page are filled with 0xFF.
  */
 object IntelHex {

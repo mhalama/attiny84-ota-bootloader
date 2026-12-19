@@ -24,13 +24,13 @@ data class Device(
     val lastProgramName: String?,
     val lastProgramUploadedAt: Long?,
 ) {
-    fun toSettings(socketPort: Int): Settings = Settings(
+    /** The IR configuration of the device on top of the current settings (transport, port, NRF24 ID stay). */
+    fun toSettings(current: Settings): Settings = current.copy(
         carrierHz = carrierHz,
         rounds = rounds,
         gapMs = gapMs,
         bitUs = bitUs,
         startSymbol = startSymbol,
-        socketPort = socketPort,
     )
 }
 

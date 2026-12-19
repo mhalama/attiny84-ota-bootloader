@@ -1,5 +1,5 @@
 // BLE scan on the CYW43439 of the Pico W: collects the advertisements of the ATtiny84
-// chips (../bootloaderf24). BTstack calls us from the background of the Wi-Fi driver,
+// chips (../nrf24). BTstack calls us from the background of the Wi-Fi driver,
 // so the callback only copies into a ring; the main loop reads it.
 #ifndef BLE_RX_H
 #define BLE_RX_H

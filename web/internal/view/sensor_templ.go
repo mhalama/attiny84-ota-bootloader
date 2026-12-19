@@ -363,7 +363,7 @@ func Sensor(first Packet) templ.Component {
 					}()
 				}
 				ctx = templ.InitializeContext(ctx)
-				templ_7745c5c3_Err = code("cd attiny/sensor\nmake fuses                          # jednou pro nový čip\nmake flash START_SYMBOL=0x1C97      # poprvé, programátorem\nmake send                           # další verze přes telefon").Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = code("cd rf433/sensor\nmake fuses                          # jednou pro nový čip\nmake flash START_SYMBOL=0x1C97      # poprvé, programátorem\nmake send                           # další verze přes telefon").Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

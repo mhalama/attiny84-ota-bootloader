@@ -4,5 +4,9 @@ wifi.cmake
 # Vystupy prekladu
 build/
 *.elf
-attiny/**/*.hex
+rf433/**/*.hex
+nrf24/**/*.hex
 __pycache__/
+*.bin
+.device_id
+nrf24/blink_sleep/keys.h

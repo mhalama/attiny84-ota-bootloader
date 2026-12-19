@@ -1,4 +1,4 @@
-// Experiment: how many of the advertisements of the ATtiny84 (../bootloaderf24,
+// Experiment: how many of the advertisements of the ATtiny84 (../nrf24,
 // blink_sleep) does the Pico W hear while Wi-Fi is up. Prints every one of ours
 // and, every STATS_S, the sums. The gateway itself is the "rfgwpico" target.
 #include <stdio.h>

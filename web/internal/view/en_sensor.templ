@@ -72,7 +72,7 @@ templ SensorEN(first Packet) {
 			</div>
 		}
 		@section("Flashing", "The first time with a programmer, then with the phone. Set the fuses from the sensor directory, otherwise the counter in EEPROM will not survive reprogramming. Change the programmer address in the sensor Makefile.") {
-			@code("cd attiny/sensor\nmake fuses                          # once for a new chip\nmake flash START_SYMBOL=0x1C97      # first time, with the programmer\nmake send                           # later versions via the phone")
+			@code("cd rf433/sensor\nmake fuses                          # once for a new chip\nmake flash START_SYMBOL=0x1C97      # first time, with the programmer\nmake send                           # later versions via the phone")
 		}
 		@section("Gateway to home automation", "A Raspberry Pi Pico W with an SRX887 receiver on pin GP15 picks up the messages. It decrypts them and publishes them over MQTT, and Home Assistant finds the sensor by itself.") {
 			@code("rfgwpico/<id>         sensor data as JSON\nrfgwpico/status       online / offline\nrfgwpico/heartbeat    uptime, rssi, rx, frames")

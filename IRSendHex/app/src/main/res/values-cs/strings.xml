@@ -97,4 +97,30 @@
     <string name="device_delete_confirm_action">Smazat</string>
     <string name="device_delete_cancel_action">Zrušit</string>
     <string name="navigate_back">Zpět</string>
+
+    <!-- NRF24L01+ (BLE) transport and the log -->
+    <string name="nav_log">Log</string>
+    <string name="log_title">Log</string>
+    <string name="device_log">Log zařízení</string>
+    <string name="device_log_hint">Vedle přenosů ukazuje zprávy, které vysílají běžící programy s NRF24 (například blink_sleep). Poslouchá i při vypnutém displeji.</string>
+    <string name="log_clear">Smazat log</string>
+    <string name="ble_permission_missing">Chybí oprávnění: v nastavení aplikace povolte Zařízení v okolí (Android 12+) nebo Polohu (Android 11). Android 11 má také zapnutou polohu.</string>
+    <string name="transport_title">Programování přes</string>
+    <string name="transport_ir">IR</string>
+    <string name="transport_nrf24">NRF24L01+</string>
+    <string name="rf24_device_id">ID zařízení (prázdné = čip resetujete ručně)</string>
+    <string name="rf24_device_id_hint">0x0100..0xFFFE; běžící program se sám přepne do bootloaderu</string>
+    <string name="rf24_device_id_error">Zadejte 0x0100..0xFFFE (desítkově nebo 0x hex)</string>
+    <string name="rf24_file_info">%1$d B, bloků po 16 B: %2$d, CRC16 %3$04X</string>
+    <string name="flashing_title_launching_nrf24">Čekání na bootloader…</string>
+    <string name="flashing_title_sending_nrf24">Nahrávání firmwaru přes NRF24</string>
+    <string name="flashing_block">Blok %1$d / %2$d</string>
+    <string name="flashing_speed">%1$d B/s, opakování: %2$d</string>
+    <string name="done_nrf24">Hotovo. Zařízení program ověřilo.</string>
+    <string name="cancelled_nrf24">Zastaveno. Zařízení resetujte nebo program pošlete znovu.</string>
+    <string name="socket_usage_hint_nrf24">Přes NRF24 bez ohledu na výběr: (echo RF24ID:0x0100; cat soubor.hex) | nc %1$s %2$d</string>
+    <string name="notification_title_log">IRSendHex – poslech zpráv zařízení</string>
+    <string name="notification_text_log">Log zařízení je zapnutý</string>
+    <string name="notification_title_sending_nrf24">Nahrávání přes NRF24 (%1$d %%)</string>
+    <string name="notification_text_sending_nrf24">Blok %1$d/%2$d</string>
 </resources>

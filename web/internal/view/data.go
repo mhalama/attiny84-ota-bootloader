@@ -8,7 +8,7 @@ import (
 	"blikni/internal/proto"
 )
 
-// Bits of the event and status fields (see attiny/sensor/proto.h).
+// Bits of the event and status fields (see rf433/sensor/proto.h).
 const (
 	EvPIR   = 0x01
 	EvDIN   = 0x02

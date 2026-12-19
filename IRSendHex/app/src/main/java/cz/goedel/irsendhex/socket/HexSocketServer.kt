@@ -2,6 +2,7 @@ package cz.goedel.irsendhex.socket
 
 import cz.goedel.irsendhex.ir.Firmware
 import cz.goedel.irsendhex.ir.IntelHex
+import cz.goedel.irsendhex.nrf24.FrameProtocol
 import io.ktor.network.selector.SelectorManager
 import io.ktor.network.sockets.InetSocketAddress
 import io.ktor.network.sockets.ServerSocket
@@ -42,15 +43,26 @@ sealed interface SocketServerState {
     data class Error(val message: String) : SocketServerState
 }
 
+/**
+ * Set by the optional first line `RF24ID:0x0100` of what a client sends: upload over NRF24 whatever
+ * transport the app has selected. [deviceId] is the chip to switch into its bootloader; the line
+ * `RF24ID:` alone means "reset the chip by hand".
+ */
+data class Rf24Target(val deviceId: Int?)
+
 sealed interface HexReceiveResult {
+    /** Sent over IR; the transfer is one-way, so nothing is known about the result. */
     data object Sent : HexReceiveResult
+
+    /** Sent over NRF24 and the chip confirmed the CRC of the whole program. */
+    data object Verified : HexReceiveResult
     data object Cancelled : HexReceiveResult
     data class Rejected(val reason: String) : HexReceiveResult
 }
 
 /**
  * TCP socket server built on Ktor (`ktor-network`) that receives Intel HEX files
- * and passes them on to be sent through the IR emitter.
+ * and passes them on to be sent through the IR emitter or over NRF24.
  */
 class HexSocketServer(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -69,7 +81,7 @@ class HexSocketServer(
         scope: CoroutineScope,
         port: Int,
         host: String = DEFAULT_HOST,
-        onHexReceived: suspend (sourceName: String, firmware: Firmware) -> HexReceiveResult,
+        onHexReceived: HexReceiver,
     ) = lifecycleMutex.withLock {
         stopInternal()
         try {
@@ -138,14 +150,14 @@ class HexSocketServer(
 
     private suspend fun handleClient(
         socket: Socket,
-        onHexReceived: suspend (sourceName: String, firmware: Firmware) -> HexReceiveResult,
+        onHexReceived: HexReceiver,
     ) {
         try {
             val readChannel = socket.openReadChannel()
             val writeChannel = socket.openWriteChannel(autoFlush = true)
             val remoteLabel = formatRemoteAddress(socket)
 
-            val hexText = try {
+            val payload = try {
                 readHexPayload(readChannel)
             } catch (_: TimeoutCancellationException) {
                 writeLineSafely(writeChannel, "ERROR: Timed out while receiving the HEX file")
@@ -157,8 +169,21 @@ class HexSocketServer(
                 return
             }
 
+            val target = payload.rf24Id?.let { text ->
+                if (text.isBlank()) {
+                    Rf24Target(null)
+                } else {
+                    val id = FrameProtocol.parseDeviceId(text)
+                    if (id == null) {
+                        writeLineSafely(writeChannel, "ERROR: The device ID must be 0x0100..0xFFFE")
+                        return
+                    }
+                    Rf24Target(id)
+                }
+            }
+
             val firmware = try {
-                IntelHex.parse(hexText)
+                IntelHex.parse(payload.hex)
             } catch (e: Exception) {
                 writeLineSafely(writeChannel, "ERROR: ${e.message ?: e}")
                 return
@@ -166,12 +191,15 @@ class HexSocketServer(
 
             writeLineSafely(
                 writeChannel,
-                "OK: Received ${firmware.byteCount} B (${firmware.pages.size} pages), sending over IR...",
+                "OK: Received ${firmware.byteCount} B (${firmware.pages.size} pages), sending...",
             )
 
-            when (val result = onHexReceived(remoteLabel, firmware)) {
+            when (val result = onHexReceived(remoteLabel, firmware, target)) {
                 HexReceiveResult.Sent ->
                     writeLineSafely(writeChannel, "OK: Sent over IR")
+
+                HexReceiveResult.Verified ->
+                    writeLineSafely(writeChannel, "OK: Sent over NRF24, the device verified the program")
 
                 HexReceiveResult.Cancelled ->
                     writeLineSafely(writeChannel, "CANCELLED: Transfer was stopped")
@@ -188,9 +216,13 @@ class HexSocketServer(
         }
     }
 
-    private suspend fun readHexPayload(channel: ByteReadChannel): String =
+    /** The HEX text and the text after the optional `RF24ID:` first line (null if there was none). */
+    private class Payload(val hex: String, val rf24Id: String?)
+
+    private suspend fun readHexPayload(channel: ByteReadChannel): Payload =
         withTimeout(readTimeoutMs.milliseconds) {
             val sb = StringBuilder()
+            var rf24Id: String? = null
             val lineBuffer = StringBuilder()
             while (true) {
                 val remaining = IntelHex.MAX_FILE_CHARS - sb.length
@@ -210,13 +242,17 @@ class HexSocketServer(
                 if (!hasLine) break
 
                 val line = lineBuffer.toString()
+                if (sb.isEmpty() && rf24Id == null && line.startsWith(RF24_ID_PREFIX, ignoreCase = true)) {
+                    rf24Id = line.substring(RF24_ID_PREFIX.length).trim()
+                    continue
+                }
                 if (sb.length + line.length + 1 > IntelHex.MAX_FILE_CHARS) {
                     throw IllegalArgumentException("The file is too large")
                 }
                 sb.append(line).append('\n')
                 if (IntelHex.isEofRecord(line)) break
             }
-            sb.toString()
+            Payload(sb.toString(), rf24Id)
         }
 
     private suspend fun writeLineSafely(channel: ByteWriteChannel, line: String) {
@@ -236,11 +272,15 @@ class HexSocketServer(
     }
 
     companion object {
+        const val RF24_ID_PREFIX = "RF24ID:"
         const val DEFAULT_HOST = "0.0.0.0"
         const val DEFAULT_PORT = 5555
         const val DEFAULT_READ_TIMEOUT_MS = 15_000L
     }
 }
+
+/** Gets a received program; the target is set when the client asked for NRF24 itself. */
+typealias HexReceiver = suspend (sourceName: String, firmware: Firmware, target: Rf24Target?) -> HexReceiveResult
 
 fun localIpv4Addresses(): List<String> = runCatching {
     NetworkInterface.getNetworkInterfaces()

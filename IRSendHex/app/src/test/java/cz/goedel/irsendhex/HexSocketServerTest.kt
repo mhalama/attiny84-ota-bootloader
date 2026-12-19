@@ -5,6 +5,7 @@ import cz.goedel.irsendhex.ir.IrHexSender
 import cz.goedel.irsendhex.ir.IrTransmitter
 import cz.goedel.irsendhex.socket.HexReceiveResult
 import cz.goedel.irsendhex.socket.HexSocketServer
+import cz.goedel.irsendhex.socket.Rf24Target
 import cz.goedel.irsendhex.socket.SocketServerState
 import io.ktor.network.selector.SelectorManager
 import io.ktor.network.sockets.aSocket
@@ -87,7 +88,7 @@ class HexSocketServerTest {
         val server = HexSocketServer(addressProvider = { listOf("127.0.0.1") })
         val received = mutableListOf<Pair<String, Int>>()
         try {
-            server.start(this, port = 0, host = "127.0.0.1") { sourceName, firmware ->
+            server.start(this, port = 0, host = "127.0.0.1") { sourceName, firmware, _ ->
                 received.add(sourceName to firmware.byteCount)
                 HexReceiveResult.Sent
             }
@@ -96,8 +97,49 @@ class HexSocketServerTest {
 
             assertEquals(1, received.size)
             assertEquals(4, received[0].second)
-            assertTrue("Unexpected response: $response", response.contains("OK: Received 4 B (2 pages), sending over IR..."))
+            assertTrue("Unexpected response: $response", response.contains("OK: Received 4 B (2 pages), sending..."))
             assertTrue("Unexpected response: $response", response.contains("OK: Sent over IR"))
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun socketHeaderSelectsNrf24AndTheDeviceId() = runBlocking {
+        val server = HexSocketServer(addressProvider = { listOf("127.0.0.1") })
+        val targets = mutableListOf<Rf24Target?>()
+        try {
+            server.start(this, port = 0, host = "127.0.0.1") { _, firmware, target ->
+                assertEquals(4, firmware.byteCount)
+                targets.add(target)
+                HexReceiveResult.Verified
+            }
+            val port = (server.state.value as SocketServerState.Listening).port
+            val withId = sendTcp(port, "RF24ID:0x0102\n$validHex", closeWrite = false)
+            val byHand = sendTcp(port, "rf24id:\n$validHex", closeWrite = false)
+
+            assertEquals(listOf(Rf24Target(0x0102), Rf24Target(null)), targets)
+            assertTrue(withId, withId.contains("OK: Sent over NRF24"))
+            assertTrue(byHand, byHand.contains("OK: Sent over NRF24"))
+        } finally {
+            server.stop()
+        }
+    }
+
+    @Test
+    fun socketRejectsABadDeviceId() = runBlocking {
+        val server = HexSocketServer(addressProvider = { listOf("127.0.0.1") })
+        var called = false
+        try {
+            server.start(this, port = 0, host = "127.0.0.1") { _, _, _ ->
+                called = true
+                HexReceiveResult.Verified
+            }
+            val port = (server.state.value as SocketServerState.Listening).port
+            val response = sendTcp(port, "RF24ID:0x0001\n$validHex", closeWrite = true)
+
+            assertEquals(false, called)
+            assertTrue(response, response.startsWith("ERROR:"))
         } finally {
             server.stop()
         }
@@ -108,7 +150,7 @@ class HexSocketServerTest {
         val server = HexSocketServer(addressProvider = { listOf("127.0.0.1") })
         var called = false
         try {
-            server.start(this, port = 0, host = "127.0.0.1") { _, _ ->
+            server.start(this, port = 0, host = "127.0.0.1") { _, _, _ ->
                 called = true
                 HexReceiveResult.Sent
             }
@@ -126,7 +168,7 @@ class HexSocketServerTest {
     fun socketReturnsBusyErrorWhenRejected() = runBlocking {
         val server = HexSocketServer(addressProvider = { listOf("127.0.0.1") })
         try {
-            server.start(this, port = 0, host = "127.0.0.1") { _, _ ->
+            server.start(this, port = 0, host = "127.0.0.1") { _, _, _ ->
                 HexReceiveResult.Rejected("A transfer is already in progress")
             }
             val listening = server.state.value as SocketServerState.Listening

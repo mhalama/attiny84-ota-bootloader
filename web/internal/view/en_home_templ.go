@@ -605,7 +605,7 @@ func BlinkEN() templ.Component {
 				}
 				return nil
 			})
-			templ_7745c5c3_Err = section("Program", "All of it is in attiny/blink/blink.c. This is the main loop:").Render(templ.WithChildren(ctx, templ_7745c5c3_Var26), templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = section("Program", "All of it is in rf433/blink/blink.c. This is the main loop:").Render(templ.WithChildren(ctx, templ_7745c5c3_Var26), templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -699,7 +699,7 @@ func BlinkEN() templ.Component {
 					}()
 				}
 				ctx = templ.InitializeContext(ctx)
-				templ_7745c5c3_Err = code("cd attiny/bootloader\nmake fuses PICO_IP=192.168.1.50     # once for a new chip\n\ncd ../blink\nmake flash PICO_IP=192.168.1.50 START_SYMBOL=0x1C97   # first time\nmake send                           # after every change, via the phone").Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = code("cd rf433/bootloader\nmake fuses PICO_IP=192.168.1.50     # once for a new chip\n\ncd ../blink\nmake flash PICO_IP=192.168.1.50 START_SYMBOL=0x1C97   # first time\nmake send                           # after every change, via the phone").Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

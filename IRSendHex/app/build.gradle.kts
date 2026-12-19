@@ -21,7 +21,7 @@ android {
 
     defaultConfig {
         applicationId = "cz.goedel.irsendhex"
-        minSdk = 24
+        minSdk = 26 // BLE advertising sets (NRF24 upload)
         targetSdk = 37
         versionCode = 1
         versionName = "1.0"

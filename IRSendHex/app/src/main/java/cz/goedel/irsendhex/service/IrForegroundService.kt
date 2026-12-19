@@ -22,6 +22,7 @@ import cz.goedel.irsendhex.LoadedFile
 import cz.goedel.irsendhex.MainActivity
 import cz.goedel.irsendhex.R
 import cz.goedel.irsendhex.Status
+import cz.goedel.irsendhex.Transport
 import cz.goedel.irsendhex.socket.SocketServerState
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -125,11 +126,14 @@ class IrForegroundService : Service() {
             socketState = controller.socketState.value,
             status = controller.status.value,
             file = controller.file.value,
+            logging = controller.deviceLogEnabled.value,
         )
-        val serviceType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
-        } else {
-            0
+        val serviceType = when {
+            // Android 10 and 11 deliver BLE scan results in the background only to a "location" service
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && Build.VERSION.SDK_INT < Build.VERSION_CODES.S ->
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q -> ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
+            else -> 0
         }
         ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, serviceType)
         isInForeground = true
@@ -140,21 +144,24 @@ class IrForegroundService : Service() {
         if (observeJob?.isActive == true) return
         observeJob = serviceScope.launch {
             combine(
-                controller.socketState,
-                controller.status,
-                controller.file,
-                controller.shouldKeepAlive,
-                controller.notificationRefreshCounter,
-            ) { socketState, status, file, keepAlive, _ ->
-                ServiceSnapshot(socketState, status, file, keepAlive)
-            }.collect { snapshot ->
+                combine(
+                    controller.socketState,
+                    controller.status,
+                    controller.file,
+                    controller.shouldKeepAlive,
+                    controller.notificationRefreshCounter,
+                ) { socketState, status, file, keepAlive, _ ->
+                    ServiceSnapshot(socketState, status, file, keepAlive, logging = false)
+                },
+                controller.deviceLogEnabled,
+            ) { snapshot, logging -> snapshot.copy(logging = logging) }.collect { snapshot ->
                 updateWifiLock(snapshot.socketState is SocketServerState.Listening)
                 if (!snapshot.keepAlive) {
                     stopForegroundAndSelf()
                 } else if (canPostNotifications()) {
                     notificationManager.notify(
                         NOTIFICATION_ID,
-                        buildNotification(snapshot.socketState, snapshot.status, snapshot.file),
+                        buildNotification(snapshot.socketState, snapshot.status, snapshot.file, snapshot.logging),
                     )
                 }
             }
@@ -228,6 +235,7 @@ class IrForegroundService : Service() {
         socketState: SocketServerState,
         status: Status,
         file: LoadedFile?,
+        logging: Boolean,
     ): Notification {
         val openAppIntent = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -283,14 +291,23 @@ class IrForegroundService : Service() {
                 val total = (p.rounds * p.messages).coerceAtLeast(1)
                 val current = ((p.round - 1) * p.messages + p.message).coerceIn(0, total)
                 val percent = (p.fraction * 100f).roundToInt().coerceIn(0, 100)
-                val text = if (!fileName.isNullOrBlank()) {
+                val text = if (p.transport == Transport.NRF24) {
+                    val block = getString(R.string.notification_text_sending_nrf24, p.message, p.messages)
+                    if (!fileName.isNullOrBlank()) "$fileName – $block" else block
+                } else if (!fileName.isNullOrBlank()) {
                     getString(R.string.notification_text_sending_with_file, fileName, p.round, p.rounds, p.message, p.messages)
                 } else {
                     getString(R.string.notification_text_sending, p.round, p.rounds, p.message, p.messages)
                 }
                 builder
                     .setCategory(NotificationCompat.CATEGORY_PROGRESS)
-                    .setContentTitle(getString(R.string.notification_title_sending, percent))
+                    .setContentTitle(
+                        getString(
+                            if (p.transport == Transport.NRF24) R.string.notification_title_sending_nrf24
+                            else R.string.notification_title_sending,
+                            percent,
+                        ),
+                    )
                     .setContentText(text)
                     .setProgress(total, current, false)
                     .addAction(0, getString(R.string.notification_action_cancel_send), cancelSendPendingIntent)
@@ -310,6 +327,10 @@ class IrForegroundService : Service() {
                     builder
                         .setContentTitle(getString(R.string.notification_title_listening))
                         .setContentText(getString(R.string.notification_text_listening, endpoints))
+                } else if (logging) {
+                    builder
+                        .setContentTitle(getString(R.string.notification_title_log))
+                        .setContentText(getString(R.string.notification_text_log))
                 } else {
                     builder
                         .setContentTitle(getString(R.string.notification_title_starting))
@@ -327,6 +348,7 @@ class IrForegroundService : Service() {
         val status: Status,
         val file: LoadedFile?,
         val keepAlive: Boolean,
+        val logging: Boolean,
     )
 
     companion object {

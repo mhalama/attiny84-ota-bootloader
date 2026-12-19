@@ -8,7 +8,7 @@ class Message(
     val durationUs: Int,
 )
 
-/** Message encoding for the bootloader in attiny/bootloader/bootloader.S. */
+/** Message encoding for the bootloader in rf433/bootloader/bootloader.S. */
 object BootProtocol {
     /** Nominal bit length (2000 b/s). */
     const val BIT_US = 500

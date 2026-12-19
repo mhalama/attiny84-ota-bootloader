@@ -1,6 +1,6 @@
 # rfgwpico: 433 MHz -> MQTT gateway on a Pico W (RP2040)
 
-Receives messages from the `../attiny/sensor` sensor via an SRX887 and sends them to MQTT,
+Receives messages from the `../rf433/sensor` sensor via an SRX887 and sends them to MQTT,
 including discovery for Home Assistant.
 
 ## SRX887 wiring
@@ -22,19 +22,19 @@ The Pico pins are not 5 V tolerant, so power the module from 3V3.
     make flash
     picocom /dev/ttyACM0               # log output
 
-The key is in `keys.h` (not in git) and must match `../attiny/sensor/main.c`;
+The key is in `keys.h` (not in git) and must match `../rf433/sensor/main.c`;
 create it with `cp keys.h.example keys.h` and fill in your key.
 `make test` runs the decoder test on the host.
 
 ## BLE: ATtiny84 chips
 
 The CYW43439 of the Pico W also scans BLE, next to Wi-Fi, so it needs no extra hardware.
-It receives the messages of the applications from `../bootloaderf24` (`blink_sleep`):
+It receives the messages of the applications from `../nrf24` (`blink_sleep`):
 advertisements from address `C0:F2:4B:00:00:01`, manufacturer data `0xFFFF`. Chip IDs
 start at `0x0100`; lower ones belong to the 433 MHz sensors.
 
 - `'S'` + 16 B: **event**, Speck64/128 in CBC mode with the key `BLE_KEY` from `keys.h`
-  (it must be the same as in `../bootloaderf24/blink_sleep/keys.h`). It carries a counter,
+  (it must be the same as in `../nrf24/blink_sleep/keys.h`). It carries a counter,
   the chip ID, the event, the supply voltage and the number of wake-ups. A wrong key or
   any changed bit is rejected, so is a counter that is not newer than the last one seen
   (`ble_bad` in the heartbeat). The counter table lives in RAM: after a restart of the gateway
@@ -47,7 +47,7 @@ The chip sends an event several times until it is acknowledged; the copies are d
 **Acknowledgement.** For every valid event, a copy included, the gateway advertises for 150 ms
 (on channel 37, the only one the chip listens on) a frame with index `0xFFFC`: chip ID, flags,
 the counter of the event and a Speck tag with `BLE_KEY` (`ble_tx.c`; the format is in
-`../../bootloaderf24/bootloader/event.h`). The first acknowledgement lets the chip sleep.
+`../nrf24/bootloader/event.h`). The first acknowledgement lets the chip sleep.
 `make test` checks it with the chip's own code and the receiver of its bootloader. If two chips
 send at the same moment the later acknowledgement wins and the other chip repeats.
 `ble_tx_stay_awake(id, true)` (id 0xFFFF = all) sets the flag that keeps the chip awake and

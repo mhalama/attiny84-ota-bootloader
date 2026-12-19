@@ -1,4 +1,4 @@
-// Messages of the ATtiny84 applications (../bootloaderf24/blink_sleep), received as BLE
+// Messages of the ATtiny84 applications (../nrf24/blink_sleep), received as BLE
 // advertisements. Independent of the hardware. Manufacturer data (company 0xFFFF):
 //   'L', device ID (2 B, little-endian), ASCII text             log, not authenticated
 //   'S', 16 B Speck64/128 CBC (BLE_KEY from keys.h)             event, see event.h there
@@ -31,7 +31,7 @@ typedef enum {
 ble_status_t ble_msg_decode(const uint8_t *adv, uint8_t len, uint32_t now_ms, ble_msg_t *m);
 void ble_msg_reset(void);
 
-// Acknowledgement of an event, for the chip (format: ../../bootloaderf24/bootloader/event.h).
+// Acknowledgement of an event, for the chip (format: ../nrf24/bootloader/event.h).
 // Fills the advertising data that the bootloader API of the chip accepts as a frame of the
 // phone (index 0xFFFC); returns the length, BLE_ACK_ADV_LEN.
 #define BLE_ACK_ADV_LEN     24

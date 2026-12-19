@@ -13,13 +13,13 @@ flash: build
 
 # host tests: the 433 MHz decoder (the packet encoder comes from the sensor firmware)
 # and the BLE log messages
-BOOTLOADER = ../../bootloaderf24/bootloader
+BOOTLOADER = ../nrf24/bootloader
 
-test: sensor_rx_test.c ask_rx.c sensor_msg.c speck.c ../attiny/sensor/proto.c ble_msg_test.c ble_msg.c \
+test: sensor_rx_test.c ask_rx.c sensor_msg.c speck.c ../rf433/sensor/proto.c ble_msg_test.c ble_msg.c \
 		$(BOOTLOADER)/crypto.c $(BOOTLOADER)/ble.c
 	@mkdir -p $(BUILD)
 	gcc -O1 -Wall -Wextra -I. -o $(BUILD)/sensor_rx_test sensor_rx_test.c ask_rx.c \
-		sensor_msg.c speck.c ../attiny/sensor/proto.c
+		sensor_msg.c speck.c ../rf433/sensor/proto.c
 	$(BUILD)/sensor_rx_test
 	# the chip's Speck is built under another name: it must not clash with speck.c, and the
 	# test then compares the two implementations

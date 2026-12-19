@@ -98,7 +98,7 @@ templ BlinkEN() {
 				{"5 (PB2)", "output of the IR receiver", "receiving a new program"},
 			})
 		}
-		@section("Program", "All of it is in attiny/blink/blink.c. This is the main loop:") {
+		@section("Program", "All of it is in rf433/blink/blink.c. This is the main loop:") {
 			@code("for (;;) {\n    PORTB ^= _BV(PB1);      /* toggle the LED */\n    _delay_ms(150);\n}")
 			<p class="text-gray-600 mt-4 max-w-3xl">The delay comes out a little longer than 150 ms because the chip samples the IR receiver in the meantime.</p>
 		}
@@ -113,7 +113,7 @@ templ BlinkEN() {
 			</div>
 		}
 		@section("Flashing", "The first time with a programmer, then with the phone. Use your board's START symbol, and your programmer's address instead of 192.168.1.50.") {
-			@code("cd attiny/bootloader\nmake fuses PICO_IP=192.168.1.50     # once for a new chip\n\ncd ../blink\nmake flash PICO_IP=192.168.1.50 START_SYMBOL=0x1C97   # first time\nmake send                           # after every change, via the phone")
+			@code("cd rf433/bootloader\nmake fuses PICO_IP=192.168.1.50     # once for a new chip\n\ncd ../blink\nmake flash PICO_IP=192.168.1.50 START_SYMBOL=0x1C97   # first time\nmake send                           # after every change, via the phone")
 		}
 	}
 }

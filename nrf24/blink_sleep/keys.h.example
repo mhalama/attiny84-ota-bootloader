@@ -1,0 +1,9 @@
+// Speck64/128 key of the events (see event.h), the same as BLE_KEY in rfgwpico/keys.h.
+// Copy to keys.h (not in git) and fill in your own random key.
+#ifndef KEYS_H
+#define KEYS_H
+#include <stdint.h>
+static const uint32_t BLE_KEY[4] = {
+    0x00000000, 0x00000000, 0x00000000, 0x00000000
+};
+#endif

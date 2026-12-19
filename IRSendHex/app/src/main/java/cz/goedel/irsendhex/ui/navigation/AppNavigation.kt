@@ -20,6 +20,7 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.savedstate.serialization.SavedStateConfiguration
 import cz.goedel.irsendhex.R
 import cz.goedel.irsendhex.ui.icons.DeveloperBoardIcon
+import cz.goedel.irsendhex.ui.icons.LogIcon
 import cz.goedel.irsendhex.ui.icons.SensorsIcon
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.modules.SerializersModule
@@ -31,6 +32,9 @@ data object ProgrammingRoute : NavKey
 
 @Serializable
 data object DevicesRoute : NavKey
+
+@Serializable
+data object LogRoute : NavKey
 
 @Serializable
 data class DeviceDetailRoute(val deviceId: Long? = null) : NavKey
@@ -49,6 +53,10 @@ val TOP_LEVEL_ROUTES: Map<NavKey, NavBarItem> = linkedMapOf(
         icon = DeveloperBoardIcon,
         labelRes = R.string.nav_devices,
     ),
+    LogRoute to NavBarItem(
+        icon = LogIcon,
+        labelRes = R.string.nav_log,
+    ),
 )
 
 private val AppNavSavedStateConfiguration = SavedStateConfiguration {
@@ -56,6 +64,7 @@ private val AppNavSavedStateConfiguration = SavedStateConfiguration {
         polymorphic(NavKey::class) {
             subclass(ProgrammingRoute::class)
             subclass(DevicesRoute::class)
+            subclass(LogRoute::class)
             subclass(DeviceDetailRoute::class)
         }
     }

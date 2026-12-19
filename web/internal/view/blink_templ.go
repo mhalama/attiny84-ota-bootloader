@@ -165,7 +165,7 @@ func Blink() templ.Component {
 				}
 				return nil
 			})
-			templ_7745c5c3_Err = section("Program", "Celý je v souboru attiny/blink/blink.c. Hlavní smyčka vypadá takhle:").Render(templ.WithChildren(ctx, templ_7745c5c3_Var7), templ_7745c5c3_Buffer)
+			templ_7745c5c3_Err = section("Program", "Celý je v souboru rf433/blink/blink.c. Hlavní smyčka vypadá takhle:").Render(templ.WithChildren(ctx, templ_7745c5c3_Var7), templ_7745c5c3_Buffer)
 			if templ_7745c5c3_Err != nil {
 				return templ_7745c5c3_Err
 			}
@@ -259,7 +259,7 @@ func Blink() templ.Component {
 					}()
 				}
 				ctx = templ.InitializeContext(ctx)
-				templ_7745c5c3_Err = code("cd attiny/bootloader\nmake fuses PICO_IP=192.168.1.50     # jednou pro nový čip\n\ncd ../blink\nmake flash PICO_IP=192.168.1.50 START_SYMBOL=0x1C97   # poprvé\nmake send                           # po každé úpravě, přes telefon").Render(ctx, templ_7745c5c3_Buffer)
+				templ_7745c5c3_Err = code("cd rf433/bootloader\nmake fuses PICO_IP=192.168.1.50     # jednou pro nový čip\n\ncd ../blink\nmake flash PICO_IP=192.168.1.50 START_SYMBOL=0x1C97   # poprvé\nmake send                           # po každé úpravě, přes telefon").Render(ctx, templ_7745c5c3_Buffer)
 				if templ_7745c5c3_Err != nil {
 					return templ_7745c5c3_Err
 				}

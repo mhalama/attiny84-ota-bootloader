@@ -9,6 +9,8 @@ import androidx.lifecycle.viewModelScope
 import cz.goedel.irsendhex.ir.AppInfo
 import cz.goedel.irsendhex.ir.BootProtocol
 import cz.goedel.irsendhex.ir.Firmware
+import cz.goedel.irsendhex.nrf24.FrameProtocol
+import cz.goedel.irsendhex.nrf24.TransferState
 import cz.goedel.irsendhex.service.IrSessionController
 import cz.goedel.irsendhex.socket.HexSocketServer
 import cz.goedel.irsendhex.socket.SocketServerState
@@ -21,7 +23,13 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+/** How the program reaches the chip. */
+enum class Transport { IR, NRF24 }
+
 data class Settings(
+    val transport: Transport = Transport.IR,
+    /** Device ID of the NRF24 chip to switch into its bootloader; empty = the user resets it by hand. */
+    val rf24DeviceId: String = "",
     val carrierHz: Int = 38_000,
     val rounds: Int = 3,
     val gapMs: Int = 20,
@@ -32,13 +40,24 @@ data class Settings(
     /** START symbol value, or null if it is not 4 hex digits. */
     val startSymbolValue: Int?
         get() = startSymbol.takeIf { it.length == 4 }?.toIntOrNull(16)?.takeIf { it >= 0 }
+
+    /** Whether [rf24DeviceId] is empty or a valid ID. */
+    val rf24DeviceIdValid: Boolean
+        get() = rf24DeviceId.isBlank() || FrameProtocol.parseDeviceId(rf24DeviceId) != null
 }
 
 class LoadedFile(val name: String, val firmware: Firmware) {
     val appInfo: AppInfo? = AppInfo.find(firmware)
 }
 
-data class Progress(val round: Int, val rounds: Int, val message: Int, val messages: Int) {
+/** For NRF24 there is a single round, a message is one 16 B block. */
+data class Progress(
+    val round: Int,
+    val rounds: Int,
+    val message: Int,
+    val messages: Int,
+    val transport: Transport = Transport.IR,
+) {
     val fraction: Float
         get() = ((round - 1) * messages + message).toFloat() / (rounds * messages)
 }
@@ -67,6 +86,10 @@ class MainViewModel(
     val file: StateFlow<LoadedFile?> = sessionController.file
     val status: StateFlow<Status> = sessionController.status
     val selectedDeviceId: StateFlow<Long?> = sessionController.selectedDeviceId
+
+    /** State of the NRF24 upload; its log also holds the IR transfers and the messages of the chips. */
+    val rf24State: StateFlow<TransferState> = sessionController.rf24State
+    val deviceLogEnabled: StateFlow<Boolean> = sessionController.deviceLogEnabled
 
     val databaseError: StateFlow<String?> = combine(
         sessionController.databaseError,
@@ -120,6 +143,14 @@ class MainViewModel(
 
     fun stopSocketServer() {
         sessionController.stopSocketServer()
+    }
+
+    fun setDeviceLog(enabled: Boolean) {
+        sessionController.setDeviceLog(enabled)
+    }
+
+    fun clearLog() {
+        sessionController.clearLog()
     }
 
     fun open(uri: Uri) {

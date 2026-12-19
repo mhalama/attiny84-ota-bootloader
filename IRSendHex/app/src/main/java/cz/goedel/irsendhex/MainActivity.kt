@@ -25,9 +25,11 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.NavDisplay
 import cz.goedel.irsendhex.ui.DeviceDetailScreen
 import cz.goedel.irsendhex.ui.DevicesScreen
+import cz.goedel.irsendhex.ui.LogScreen
 import cz.goedel.irsendhex.ui.ProgrammingScreen
 import cz.goedel.irsendhex.ui.navigation.DeviceDetailRoute
 import cz.goedel.irsendhex.ui.navigation.DevicesRoute
+import cz.goedel.irsendhex.ui.navigation.LogRoute
 import cz.goedel.irsendhex.ui.navigation.Navigator
 import cz.goedel.irsendhex.ui.navigation.ProgrammingRoute
 import cz.goedel.irsendhex.ui.navigation.TOP_LEVEL_ROUTES
@@ -95,6 +97,9 @@ private fun IRSendHexApp(vm: MainViewModel) {
                     navigator.navigateToTopLevel(ProgrammingRoute)
                 },
             )
+        }
+        entry<LogRoute> {
+            LogScreen(vm = vm)
         }
         entry<DeviceDetailRoute> { route ->
             DeviceDetailScreen(
